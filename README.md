@@ -50,6 +50,20 @@ scenery.landAt(x, z);                      // 'tree', 'built', 'park', 'mangrove
 scenery.hasPath(edge);                     // true if the road has a footpath, 1.8 m wide on each side, outside edge.width
 ```
 
+Traffic is one more module on top of the roads:
+
+```js
+import { MumbaiTraffic } from './js/mumbai-traffic.js';
+const traffic = new MumbaiTraffic(roads, { count: 600, max: 900, radius: 550 });   // about 320, 480 and 420 suit phones
+scene.add(traffic.group);
+// every frame, player = { x, y, z, h: heading, v: speed in m/s }:
+traffic.update(dt, player, camera);
+const bump = traffic.collide(player.x, player.z, 0.7, player.y);   // null, or {x, z, car} pushed clear of the vehicle
+traffic.setCount(150);                             // lighter traffic; traffic.reset() after a teleport
+```
+
+Vehicles are motorbikes, scooters, autos, black and yellow taxis, hatchbacks, sedans, SUVs, tempos, trucks and red single and double-decker buses. Autos stay out of the island city, as in real life. They keep left, follow and overtake, squeeze into gaps, stop at mapped traffic signals and give way at other junctions. How busy each road is, the vehicle mix and the signal timing are invented, not measured, and turn restrictions are ignored. The settings are `TYPES`, `BUSY` and `CYCLE` at the top of the file.
+
 | Call | What it gives |
 |---|---|
 | `nearest(x, z, y, {range, filter})` | closest road, its height and heading. Pass `y` to tell a flyover from the road below |
