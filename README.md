@@ -83,7 +83,7 @@ const guide = new RouteGuide(roads); scene.add(guide.group);
 const rides = await MumbaiRides.load(roads, { city, areas: places, go: (route, spot) => guide.set(route, route?.goal) });
 const car = createVehicle('auto'); car.seat.add(rides.seat); rides.setVehicle(car);      // from js/mumbai-vehicles.js, see below
 scene.add(rides.group, car.group);
-const phone = new RidePhone(rides, guide, { vehicles: PLAYER_VEHICLES, use: id => { /* swap the vehicle */ } });
+const phone = new RidePhone(rides, guide, { vehicles: PLAYER_VEHICLES, use: id => { /* swap the vehicle */ }, sound });   // sound: see Sound below
 // every frame, hit = the player bumped into something:
 rides.update(dt, player, hit);
 if (guide.update(dt, player)) rides.reroute();     // true when the player left the route
@@ -122,6 +122,20 @@ On the two-wheelers the requests are bike taxi rides and food orders; either can
 ### YouTube on the phone
 
 The YouTube button on the in-game phone opens `js/mumbai-youtube.js`: live channels, new songs (`CHANNELS` at the top of the file) and a box for any YouTube link. The video plays on the phone under the directions while you drive, in YouTube's own embedded player, so ads, age limits and blocked videos work as on YouTube. There is no search inside the game, because that needs a YouTube API key. YouTube requires the player to be at least 200 by 200 pixels with nothing on top of it, so the video pauses while the full map is open.
+
+### Sound
+
+`js/mumbai-sound.js` makes the engine of the player's vehicle, the engines and horns of the traffic around it, road noise, bumps and the horn. Hold H or the Horn button to use the horn. Everything is computed when the game starts, so there are no recordings to download or license. How engines and horns sound is set in `ENGINES`, `HORNS` and `SOUNDS` at the top of the file, and is a likeness, not a measurement of real vehicles. Only the nearest 10 vehicles (6 on phones) are heard one by one, the rest as a hum.
+
+```js
+import { GameSound } from './js/mumbai-sound.js';
+const sound = new GameSound(document.getElementById('acts'));   // adds the horn and sound buttons; needs #spd on the page
+sound.update(dt, { x, y, z, h, v, gas, hit, boost }, car, traffic.cars, camera);   // every frame
+sound.rest();                                      // instead of update() while the game stands still, such as on the full map
+sound.quiet = true;                                // turns the game down, as while a YouTube video plays
+```
+
+Browsers start sound only after the first tap or key. The Sound button and the switch under Earnings on the phone are the same setting. An iPhone with its ring switch on silent plays no game sound.
 
 ### Nitro boost
 

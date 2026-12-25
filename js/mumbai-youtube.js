@@ -77,6 +77,8 @@ export class YouTubeApp {
     return el('div', 'in', ...CHANNELS.map(row), form, said, find);
   }
 
+  /** True while a video can be heard. Before YouTube's script has loaded, a video that is on the screen counts. */
+  get playing() { const s = this.player?.getPlayerState?.(); return !!this.frame && (s === undefined || s === 1 || s === 3); }
   /** what: {video}, {list} or {video, list}. */
   play(what, name) {
     this.stop(); const q = new URLSearchParams({ autoplay: 1, playsinline: 1, rel: 0, enablejsapi: 1, origin: location.origin }); if (what.list) q.set('list', what.list);

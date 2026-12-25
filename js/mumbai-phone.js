@@ -40,15 +40,14 @@ const stars = n => (Math.round(n * 10) / 10).toFixed(1) + ' ★';
 export class RidePhone {
   /**
    * @param {import('./mumbai-rides.js').MumbaiRides} rides  @param {import('./mumbai-guide.js').RouteGuide} guide
-   * @param {{vehicles?:object, use?:(id:string)=>boolean}} opts vehicles: PLAYER_VEHICLES, use: called with the id the player picks
+   * @param {{vehicles?:object, use?:(id:string)=>boolean, sound?:import('./mumbai-sound.js').GameSound}} opts vehicles: PLAYER_VEHICLES, use: called with the id the player picks, sound: plays the tones, without it the phone is silent
    */
   constructor(rides, guide, opts = {}) {
     this.vehicles = opts.vehicles || {}; this.use = opts.use || (() => false); this.rides = rides; this.guide = guide; this.tab = 'ride'; this.full = false; this.live = {}; document.head.append(el('style', '', CSS));
     this.root = el('section'); this.root.id = 'phone'; this.root.setAttribute('aria-label', 'Driver phone'); this.scr = el('div', 'scr'); this.root.append(this.scr); document.body.append(this.root);
     this.youtube = new YouTubeApp(this.root, () => this.show(false));
-    try { this.mute = localStorage.getItem('mumbai-mute') === '1'; } catch { this.mute = false; }
+    this.sound = opts.sound || null; if (this.sound) this.sound.onMute = () => this.draw();
     rides.on(ev => { if (ev !== 'bump' && ev !== 'goal') this.sure = false; if (ev === 'offer') { this.show(false); this.ring([660, 880, 660, 880], .13); } if (ev === 'ride') this.ring([520, 780], .1); if (ev === 'paid') { this.show(false); this.ring([780, 1040, 1310], .09); } if (ev === 'cancel') this.ring([330, 250], .16); if (ev === 'bump') this.ring([170], .1); this.draw(); });
-    const wake = () => { try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* no sound */ } }; addEventListener('pointerdown', wake); addEventListener('keydown', wake);
     addEventListener('keydown', e => {
       if (e.repeat || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains('mapped')) return;
       if (e.code === 'KeyP') this.show(!this.full); else if (rides.phase === 'offer' && !this.full && e.code === 'KeyY') rides.accept(); else if (rides.phase === 'offer' && !this.full && e.code === 'KeyN') rides.decline(); else if (rides.phase === 'done' && e.code === 'KeyY') rides.dismiss();
@@ -60,8 +59,8 @@ export class RidePhone {
   /** Ask whether to give up the current job, or take the question back. */
   ask(on) { this.sure = on && this.rides.active; this.draw(); }
   ring(notes, gap) {
-    const a = this.audio; if (this.mute || !a || a.state !== 'running') return;
-    notes.forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + i * gap; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + gap * 1.7); o.connect(g).connect(a.destination); o.start(t); o.stop(t + gap * 1.8); });
+    const a = this.sound?.ctx; if (!a || this.sound.mute || a.state !== 'running') return;
+    notes.forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + i * gap; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + gap * 1.7); o.connect(g).connect(this.sound.tones); o.start(t); o.stop(t + gap * 1.8); });
   }
   _button(text, f, cls = '', key = '') { const b = el('button', cls, text, key && el('span', 'key', ' (' + key + ')')); b.onclick = () => { b.blur(); f(); }; return b; }
 
@@ -110,7 +109,7 @@ export class RidePhone {
   }
   _money(R, S) {
     return [el('div', 'in', el('div', 'row', el('span', 'big', rs(S.money)), el('b', '', stars(R.rating))), el('small', '', S.rides + (S.rides === 1 ? ' ride' : ' rides') + ' and ' + S.orders + (S.orders === 1 ? ' delivery' : ' deliveries') + ' finished'), S.log.length ? S.log.map(l => el('div', 'goal', el('div', 'row', el('b', '', l.to), el('b', '', rs(l.got))), el('small', '', (l.service === 'food' ? 'Food for ' : '') + l.who + ' from ' + l.from + ', ' + l.km + ' km, ' + stars(l.stars)))) : el('p', '', 'Your finished jobs show up here.'),
-      this._button(this.mute ? 'Turn sound on' : 'Turn sound off', () => { this.mute = !this.mute; try { localStorage.setItem('mumbai-mute', this.mute ? '1' : '0'); } catch { /* not saved */ } this.draw(); }, 'no'))];
+      this.sound && this._button(this.sound.mute ? 'Turn sound on' : 'Turn sound off', () => this.sound.setMute(!this.sound.mute), 'no'))];
   }
   /** Open the phone at a tab: ride, garage, goals, money or youtube. Closes it if that tab is showing. */
   open(tab) { const same = this.full && this.tab === tab; this.show(!same); if (!same) { this.tab = tab; this.draw(); this.scr.scrollTop = 0; } }
