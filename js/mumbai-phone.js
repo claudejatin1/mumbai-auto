@@ -1,5 +1,6 @@
 // The driver's phone: ride requests, directions, goals and earnings. It shows what MumbaiRides is doing and sends taps back to it.
 import { GOALS, SERVICES } from './mumbai-rides.js';
+import { YouTubeApp } from './mumbai-youtube.js';
 
 const CSS = `
 #phone{position:fixed;left:12px;top:var(--t,104px);width:min(300px,calc(100vw - 164px));z-index:1;background:#15140f;border-radius:22px;padding:7px;color:#15140f;font-size:15px;line-height:1.25;box-shadow:0 6px 24px #0006;display:flex;flex-direction:column;max-height:calc(100dvh - var(--t,104px) - 215px)}
@@ -43,6 +44,7 @@ export class RidePhone {
   constructor(rides, guide, opts = {}) {
     this.vehicles = opts.vehicles || {}; this.use = opts.use || (() => false); this.rides = rides; this.guide = guide; this.tab = 'ride'; this.full = false; this.live = {}; document.head.append(el('style', '', CSS));
     this.root = el('section'); this.root.id = 'phone'; this.root.setAttribute('aria-label', 'Driver phone'); this.scr = el('div', 'scr'); this.root.append(this.scr); document.body.append(this.root);
+    this.youtube = new YouTubeApp(this.root, () => this.show(false));
     try { this.mute = localStorage.getItem('mumbai-mute') === '1'; } catch { this.mute = false; }
     rides.on(ev => { if (ev === 'offer') { this.show(false); this.ring([660, 880, 660, 880], .13); } if (ev === 'ride') this.ring([520, 780], .1); if (ev === 'paid') { this.show(false); this.ring([780, 1040, 1310], .09); } if (ev === 'cancel') this.ring([330, 250], .16); if (ev === 'bump') this.ring([170], .1); this.draw(); });
     const wake = () => { try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* no sound */ } }; addEventListener('pointerdown', wake); addEventListener('keydown', wake);
@@ -61,10 +63,12 @@ export class RidePhone {
 
   /** Rebuild the screen. Runs when something happened, not every frame. */
   draw() {
+    const tube = this.full && this.tab === 'youtube'; if (tube && this.scr.contains(this.youtube.screen)) return;   // nothing on it changes with the ride, and a redraw would interrupt typing
     const R = this.rides, S = R.stats, L = this.live = {}, top = this.scr.scrollTop;
     const ask = !this.full && (R.phase === 'offer' || R.phase === 'done'); this.root.classList.toggle('ask', ask); document.body.classList.toggle('asking', ask);
-    const head = el('header', '', el('b', '', this.full ? 'Meter Down' : R.phase === 'done' ? (R.bill.service === 'food' ? 'Order delivered' : 'Ride finished') : R.phase === 'offer' ? 'New request' : rs(S.money)), this._button(this.full ? 'Close' : 'Phone', () => this.show(!this.full))); head.lastChild.setAttribute('aria-expanded', this.full);
+    const head = el('header', '', el('b', '', tube ? 'YouTube' : this.full ? 'Meter Down' : R.phase === 'done' ? (R.bill.service === 'food' ? 'Order delivered' : 'Ride finished') : R.phase === 'offer' ? 'New request' : rs(S.money)), this.youtube.icon(() => this.open('youtube'), tube), this._button(this.full ? 'Close' : 'Phone', () => this.show(!this.full))); head.lastChild.setAttribute('aria-expanded', this.full);
     const parts = [head]; let body;
+    if (tube) { this.scr.replaceChildren(head, this.youtube.screen); this.scr.scrollTop = 0; return; }
     if (this.full) { const n = el('nav'); for (const [id, t] of [['ride', 'Jobs'], ['garage', 'Vehicle'], ['goals', 'Missions'], ['money', 'Earnings']]) { const b = this._button(t, () => { this.tab = id; this.sure = false; this.draw(); this.scr.scrollTop = 0; }); b.setAttribute('aria-pressed', this.tab === id); n.append(b); } parts.push(n); }
     body = this.full && this.tab === 'goals' ? this._goals(S) : this.full && this.tab === 'garage' ? this._garage(R, S) : this.full && this.tab === 'money' ? this._money(R, S) : this._ride(R, S);
     this.scr.replaceChildren(...parts, ...body); this.scr.scrollTop = top; this.tick();
@@ -102,7 +106,7 @@ export class RidePhone {
     return [el('div', 'in', el('div', 'row', el('span', 'big', rs(S.money)), el('b', '', stars(R.rating))), el('small', '', S.rides + (S.rides === 1 ? ' ride' : ' rides') + ' and ' + S.orders + (S.orders === 1 ? ' delivery' : ' deliveries') + ' finished'), S.log.length ? S.log.map(l => el('div', 'goal', el('div', 'row', el('b', '', l.to), el('b', '', rs(l.got))), el('small', '', (l.service === 'food' ? 'Food for ' : '') + l.who + ' from ' + l.from + ', ' + l.km + ' km, ' + stars(l.stars)))) : el('p', '', 'Your finished jobs show up here.'),
       this._button(this.mute ? 'Turn sound on' : 'Turn sound off', () => { this.mute = !this.mute; try { localStorage.setItem('mumbai-mute', this.mute ? '1' : '0'); } catch { /* not saved */ } this.draw(); }, 'no'))];
   }
-  /** Open the phone at a tab: ride, garage, goals or money. Closes it if that tab is showing. */
+  /** Open the phone at a tab: ride, garage, goals, money or youtube. Closes it if that tab is showing. */
   open(tab) { const same = this.full && this.tab === tab; this.show(!same); if (!same) { this.tab = tab; this.draw(); this.scr.scrollTop = 0; } }
   /** Refresh distances and clocks. A few times a second is enough. */
   tick() {

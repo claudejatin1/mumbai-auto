@@ -60,7 +60,7 @@ export class Cockpit extends Head {
       const h = add(new THREE.SphereGeometry(.045, 12, 8), SKIN, s * .35, .035, .055, bar); h.scale.set(1.15, .8, 1); rod([s * .35, .03, .08], [s * .39, -.06, .26], .03, SKIN, bar); rod([s * .385, -.05, .24], [s * .42, -.2, .5], .055, KHAKI, bar);
     }
     // round speedometer on the dashboard, right of the speed that the page shows in the middle
-    this.dial = speedometer(80, 20); this.dial.clock.position.set(.25, 1.07, -.9); this.dial.clock.rotation.set(-.35, -.25, 0); this.group.add(this.dial.clock);
+    this.dial = speedometer(140, 40); this.dial.clock.position.set(.25, 1.07, -.9); this.dial.clock.rotation.set(-.35, -.25, 0); this.group.add(this.dial.clock);
   }
   /** Call every frame. steer: -1 right to 1 left, v: speed in m/s. */
   update(dt, steer, v) {
