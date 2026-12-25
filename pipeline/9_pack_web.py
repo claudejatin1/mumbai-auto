@@ -11,6 +11,6 @@ def pack(folder, tiles, n, ext, out=None):
 pack("tiles", m["tiles"], 3, ".json", "packs"); m["packSize"] = 3
 for k, n, e in (("buildings", 6, ".bin.gz"), ("water", 6, ".json")): pack(k, m[k]["tiles"], n, e); m[k]["packSize"] = n
 if "scenery" in m: pack("land", m["tiles"], 6, ".bin.gz"); pack("objects", m["scenery"]["objects"], 6, ".json"); m["scenery"]["packSize"] = 6
-for f in ("overview.json", "places.json", "ride-places.json", "water.json"): shutil.copy(f"{D}/{f}", W)
+for f in ("overview.json", "places.json", "ride-places.json", "food-places.json", "water.json"): shutil.copy(f"{D}/{f}", W)
 json.dump([base64.b64encode(open(D + "/graph.bin", "rb").read()).decode()], open(W + "/graph.json", "w")); m["graph"]["file"] = "graph.json"
 json.dump(m, open(W + "/manifest.json", "w"), separators=(",", ":"), ensure_ascii=False)

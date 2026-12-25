@@ -65,6 +65,7 @@ export class MobilePlay {
       const more = document.createElement('div'), dots = document.createElement('button'), duo = document.createElement('div'); more.id = 'more'; duo.className = 'duo'; dots.id = 'dots'; dots.innerHTML = svg(ICON.more); dots.setAttribute('aria-label', 'More buttons');
       const show = on => { more.classList.toggle('on', on); dots.setAttribute('aria-expanded', on); }; show(false); dots.onclick = () => show(!more.classList.contains('on'));
       addEventListener('pointerdown', e => { if (!acts.contains(e.target)) show(false); });
+      more.addEventListener('click', e => { if (e.target.closest('#ride')) show(false); });      // it opens the phone, which this menu would cover
       more.append(...[...acts.children].filter(b => b.id !== 'auto' && b.id !== 'cam')); duo.append(full, dots); acts.append(duo, more);
     } else acts.append(full);
     const label = () => { const on = inFull(), t = on ? 'Exit full screen' : 'Full screen'; if (TOUCH) { full.innerHTML = svg(on ? ICON.small : ICON.full); full.setAttribute('aria-label', t); } else full.textContent = t; full.hidden = installed(); full.style.display = full.hidden ? 'none' : ''; };
