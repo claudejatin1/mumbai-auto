@@ -49,7 +49,7 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 <div id="load"><h1>Mumbai roads</h1><p id="lt">Loading the road network</p></div>
 <script>
 // Browsers keep files for ten minutes, so after an update an old module can meet a new one and the game cannot start. Ask for the current version of every file in js/ first. List new files here.
-const MODULES = ['city', 'cockpit', 'figures', 'guide', 'mobile', 'nitro', 'people', 'phone', 'rides', 'roads', 'scenery', 'traffic', 'vehicles', 'youtube'].map(f => `js/mumbai-${f}.js`);
+const MODULES = ['city', 'cockpit', 'figures', 'guide', 'map', 'mobile', 'nitro', 'people', 'phone', 'rides', 'roads', 'scenery', 'traffic', 'vehicles', 'youtube'].map(f => `js/mumbai-${f}.js`);
 const refresh = cache => Promise.all(MODULES.map(f => fetch(f, { cache }).then(r => r.blob()).catch(() => {})));
 async function heal() {                                                              // the start failed: fetch everything again and reload, once
   try { if (window.game || Date.now() - (sessionStorage.getItem('mumbai-heal') || 0) < 60000) return false; sessionStorage.setItem('mumbai-heal', Date.now()); } catch { return false; }
@@ -60,7 +60,7 @@ async function heal() {                                                         
 const $ = i => document.getElementById(i), fail = async e => { console.error(e); if (await heal()) return; $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; };
 try {
 await Promise.race([refresh('no-cache'), new Promise(r => setTimeout(r, 5000))]);
-const [THREE, { MumbaiRoads, FLAG }, { MumbaiCity }, { MumbaiScenery }, { MumbaiTraffic }, { MumbaiPeople }, { MumbaiRides }, { RouteGuide }, { RidePhone }, { PLAYER_VEHICLES, createVehicle }, { MobilePlay, SmoothFrames }, { Nitro }] = await Promise.all(['three', './js/mumbai-roads.js', './js/mumbai-city.js', './js/mumbai-scenery.js', './js/mumbai-traffic.js', './js/mumbai-people.js', './js/mumbai-rides.js', './js/mumbai-guide.js', './js/mumbai-phone.js', './js/mumbai-vehicles.js', './js/mumbai-mobile.js', './js/mumbai-nitro.js'].map(f => import(f)));
+const [THREE, { MumbaiRoads, FLAG }, { MumbaiCity }, { MumbaiScenery }, { MumbaiTraffic }, { MumbaiPeople }, { MumbaiRides }, { RouteGuide }, { MapDetail, mainWidth, mainColor }, { RidePhone }, { PLAYER_VEHICLES, createVehicle }, { MobilePlay, SmoothFrames }, { Nitro }] = await Promise.all(['three', './js/mumbai-roads.js', './js/mumbai-city.js', './js/mumbai-scenery.js', './js/mumbai-traffic.js', './js/mumbai-people.js', './js/mumbai-rides.js', './js/mumbai-guide.js', './js/mumbai-map.js', './js/mumbai-phone.js', './js/mumbai-vehicles.js', './js/mumbai-mobile.js', './js/mumbai-nitro.js'].map(f => import(f)));
 const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
 const J = f => fetch('data/' + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); });
 const [places, overview, water] = await Promise.all([J('places.json'), J('overview.json'), J('water.json')]);
@@ -189,15 +189,20 @@ function mini() {
 }
 
 // ---- full map
-const V = { x: 0, z: 0, k: .02 }, mc = $('mc'), OV = [3, 2, 1, 0].map(c => { const p = new Path2D(); for (const [k, g] of overview) if (k === c) for (let i = 0; i < g.length; i += 2) i ? p.lineTo(g[i], g[i + 1]) : p.moveTo(g[i], g[i + 1]); return [p, ['#fff6d8', '#ffc814', '#cbb98a', '#7d7660'][c], [2.6, 2.2, 1.4, .9][c]]; });
+const V = { x: 0, z: 0, k: .02 }, mc = $('mc'), OV = [3, 2, 1, 0].map(c => { const p = new Path2D(); for (const [k, g] of overview) if (k === c) for (let i = 0; i < g.length; i += 2) i ? p.lineTo(g[i], g[i + 1]) : p.moveTo(g[i], g[i + 1]); return [p, c]; });
 const WP = new Path2D(), BP = new Path2D(); for (const p of water) for (const g of p) { for (let i = 0; i < g.length; i += 2) i ? WP.lineTo(g[i], g[i + 1]) : WP.moveTo(g[i], g[i + 1]); WP.closePath(); } for (const g of M.boundary) { for (let i = 0; i < g.length; i += 2) i ? BP.lineTo(g[i], g[i + 1]) : BP.moveTo(g[i], g[i + 1]); BP.closePath(); }
+const SIGHTS = [['Gateway of India', 72.8347, 18.9220], ['CSMT Station', 72.8354, 18.9402], ['Haji Ali Dargah', 72.8112, 18.9810], ['Siddhivinayak Temple', 72.8304, 19.0169]];   // well-known spots that ride-places.json does not have
+const detail = new MapDetail(roads, city, { places, spots: [...SIGHTS.map(([name, lon, lat]) => ({ name, kind: 'sight', ...roads.toGame(lon, lat) })), ...rides.places], food: () => rides.foodPlaces(), redraw: () => redraw() }); let drawing = 0;
+function redraw() { drawing ||= requestAnimationFrame(() => { drawing = 0; if ($('map').classList.contains('on')) drawMap(); }); }
 function drawMap() {
-  const d = Math.min(devicePixelRatio, 2), w = mc.width = mc.clientWidth * d, h = mc.height = mc.clientHeight * d, c = mc.getContext('2d'), k = V.k * d; c.fillStyle = '#1d1c17'; c.fillRect(0, 0, w, h);
-  c.setTransform(k, 0, 0, k, w / 2 - V.x * k, h / 2 - V.z * k); c.fillStyle = '#2f2c22'; c.fill(BP); c.fillStyle = '#2f5a5c'; c.fill(WP, 'evenodd'); c.lineJoin = 'round';
-  for (const [p, s, q] of OV) { c.strokeStyle = s; c.lineWidth = q * d / k * Math.min(2, .7 + V.k * 6); c.stroke(p); }
+  const d = Math.min(devicePixelRatio, 2), W = Math.round(mc.clientWidth * d), H = Math.round(mc.clientHeight * d); if (mc.width !== W || mc.height !== H) { mc.width = W; mc.height = H; }
+  const w = W, h = H, c = mc.getContext('2d'), k = V.k * d, world = () => { c.setTransform(k, 0, 0, k, w / 2 - V.x * k, h / 2 - V.z * k); c.lineJoin = 'round'; }; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#1d1c17'; c.fillRect(0, 0, w, h);
+  detail.draw(c, V, w, h, d, () => {                                                 // main roads and coast of the whole region, under the streets until those are loaded
+    world(); c.fillStyle = '#2f2c22'; c.fill(BP); c.fillStyle = '#2f5a5c'; c.fill(WP, 'evenodd');
+    for (const [p, cls] of OV) { c.strokeStyle = mainColor(cls); c.lineWidth = mainWidth(cls, V.k) * d / k; c.stroke(p); }
+  }); world();
   if (S.route) { c.beginPath(); c.moveTo(S.x, S.z); for (const n of S.route.nodes.slice(S.ri)) c.lineTo(n[0], n[2]); c.strokeStyle = '#ff5a36'; c.lineWidth = 5 * d / k; c.stroke(); }
-  c.setTransform(1, 0, 0, 1, 0, 0); const sx = x => (x - V.x) * k + w / 2, sz = z => (z - V.z) * k + h / 2; c.font = `700 ${14 * d}px Mukta,sans-serif`; c.textAlign = 'center'; const used = [];
-  for (const [n, t, x, z] of places) { if (t === 'village' && V.k < .05 || (t === 'neighbourhood' || t === 'quarter') && V.k < .08 || t === 'suburb' && V.k < .022) continue; const a = sx(x), b = sz(z), q = c.measureText(n).width / 2 + 6; if (a < 0 || b < 0 || a > w || b > h || used.some(u => Math.abs(u[0] - a) < u[2] + q && Math.abs(u[1] - b) < 20 * d)) continue; used.push([a, b, q]); c.lineWidth = 4 * d; c.strokeStyle = '#1d1c17'; c.strokeText(n, a, b); c.fillStyle = '#fff'; c.fillText(n, a, b); }
+  c.setTransform(1, 0, 0, 1, 0, 0); const sx = x => (x - V.x) * k + w / 2, sz = z => (z - V.z) * k + h / 2; detail.labels(c, V, w, h, d);
   const dot = (x, z, s) => { c.beginPath(); c.arc(sx(x), sz(z), 8 * d, 0, 7); c.fillStyle = s; c.fill(); c.lineWidth = 3 * d; c.strokeStyle = '#15140f'; c.stroke(); }; dot(S.x, S.z, '#ffc814'); if (S.dest) dot(S.dest.x, S.dest.z, '#ff5a36');
   if (pin) { const a = sx(pin.x), b = sz(pin.z); c.beginPath(); c.arc(a, b - 24 * d, 11 * d, Math.PI * .85, Math.PI * .15); c.lineTo(a, b); c.closePath(); c.fillStyle = '#fff'; c.fill(); c.stroke(); c.beginPath(); c.arc(a, b - 24 * d, 4 * d, 0, 7); c.fillStyle = '#15140f'; c.fill(); }
 }
@@ -209,20 +214,19 @@ $('hop').onclick = async () => {
   try { const n = nearestRoad(await roads.loadGraph(), p.x, p.z); if (n.d > 1200) to = n; } catch { /* no road data for the whole region: try the spot itself */ }   // out at sea or in the hills: the closest road
   jumpTo(to.x, to.z, rides.area(to.x, to.z));
 };
-const HINT = $('hint').textContent, open = on => { $('map').classList.toggle('on', on); document.body.classList.toggle('mapped', on); setPin(null); if (on) { V.x = S.x; V.z = S.z; $('hint').textContent = HINT; drawMap(); } else { $('find').value = ''; $('list').textContent = ''; $('find').blur(); } };
+const HINT = $('hint').textContent, open = on => { $('map').classList.toggle('on', on); document.body.classList.toggle('mapped', on); setPin(null); if (on) { V.x = S.x; V.z = S.z; $('hint').textContent = HINT; drawMap(); } else { detail.rest(); $('find').value = ''; $('list').textContent = ''; $('find').blur(); } };
 const ptr = new Map(); let moved = 0;
 mc.onpointerdown = e => { mc.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 1) moved = 0; else moved = 99; };
-mc.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return; const o = [...ptr.values()].find(q => q !== p); if (o) { const a = Math.hypot(p[0] - o[0], p[1] - o[1]), b = Math.hypot(e.clientX - o[0], e.clientY - o[1]); zoom(b / (a || 1), o[0], o[1]); } else { V.x -= (e.clientX - p[0]) / V.k; V.z -= (e.clientY - p[1]) / V.k; } moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]); drawMap(); };
+mc.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return; const o = [...ptr.values()].find(q => q !== p); if (o) { const a = Math.hypot(p[0] - o[0], p[1] - o[1]), b = Math.hypot(e.clientX - o[0], e.clientY - o[1]); zoom(b / (a || 1), o[0], o[1]); } else { V.x -= (e.clientX - p[0]) / V.k; V.z -= (e.clientY - p[1]) / V.k; } moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]); redraw(); };
 mc.onpointercancel = e => ptr.delete(e.pointerId);
 mc.onpointerup = async e => { ptr.delete(e.pointerId); if (moved > 8) return; if (rides.active) { $('hint').textContent = 'You are on a ride. Finish it or cancel it on the phone to set another destination.'; return; } const x = V.x + (e.clientX - mc.clientWidth / 2) / V.k, z = V.z + (e.clientY - mc.clientHeight / 2) / V.k, p = { x, z }, near = 'Near ' + rides.area(x, z) + '. ';
   setPin(p); $('list').textContent = ''; $('find').blur(); $('hint').textContent = near + 'Finding a route'; drawMap(); await wait(30); if (pin !== p) return; let say;
   try { say = await plan(x, z) ? `Route ready: ${(S.route.length / 1000).toFixed(1)} km. Jump there, or close the map and drive.` : 'No route by road from here, but you can jump there.'; } catch { say = 'Could not load the route data. Try again.'; }
   if (pin === p) { $('hint').textContent = near + say; drawMap(); }
 };
-function zoom(f, cx, cy) { const k = Math.min(1, Math.max(.004, V.k * f)), a = cx - mc.clientWidth / 2, b = cy - mc.clientHeight / 2; V.x += a / V.k - a / k; V.z += b / V.k - b / k; V.k = k; }
-mc.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); drawMap(); };
+function zoom(f, cx, cy) { const k = Math.min(4, Math.max(.004, V.k * f)), a = cx - mc.clientWidth / 2, b = cy - mc.clientHeight / 2; V.x += a / V.k - a / k; V.z += b / V.k - b / k; V.k = k; }
+mc.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); redraw(); };
 $('mini').onclick = () => open(true); $('close').onclick = () => open(false);
-const SIGHTS = [['Gateway of India', 72.8347, 18.9220], ['CSMT Station', 72.8354, 18.9402], ['Haji Ali Dargah', 72.8112, 18.9810], ['Siddhivinayak Temple', 72.8304, 19.0169]];   // well-known spots that ride-places.json does not have
 const KIND = { bus: 'bus station', sight: 'landmark', metro: 'metro station' }, SPOTS = [...places.map(([name, kind, x, z]) => ({ name, note: kind, x, z })), ...SIGHTS.map(([name, lon, lat]) => ({ name, note: 'landmark', ...roads.toGame(lon, lat) })), ...rides.places.map(p => ({ name: p.name, note: (KIND[p.kind] || p.kind) + ', ' + p.area, x: p.x, z: p.z }))].map(p => ({ ...p, key: p.name.toLowerCase() }));
 $('find').oninput = () => {                                                          // areas first, then stations, landmarks and so on; names that start with the text come first
   const q = $('find').value.trim().toLowerCase(), L = $('list'); L.textContent = ''; if (!q) return;
@@ -255,6 +259,6 @@ await jump(...from); if (hot?.job) rides.restore(hot.job); mobile = new RidePhon
 const redirect = () => { if (S.auto) return; (rides.active ? rides.reroute() : S.dest ? plan(S.dest.x, S.dest.z) : Promise.resolve()).catch(console.error); };
 let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); people.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
 const loop = t => { const ms = t - t0, dt = Math.min(.05, ms / 1000); t0 = t; if (!jumping && !$('map').classList.contains('on')) { smooth.add(ms); frame(dt); R.render(scene, cam); } else smooth.skip(); if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, play, nitro, smooth, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, use, get car() { return car; }, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+window.game = { S, play, nitro, smooth, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, use, get car() { return car; }, view, scene, R, open, V, drawMap, detail }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>

@@ -82,7 +82,8 @@ export class MumbaiRides {
     this._marker();
   }
   /** Food places are only loaded once a two-wheeler needs them. */
-  _kitchens() { return this.kitchens ??= fetch(this.roads.base + 'food-places.json').then(q => { if (!q.ok) throw new Error('food-places.json ' + q.status); return q.json(); }).then(l => l.map(place)).catch(e => { this.kitchens = null; throw e; }); }
+  /** Every restaurant, cafe and bakery, fetched once when first needed. */
+  foodPlaces() { return this.kitchens ??= fetch(this.roads.base + 'food-places.json').then(q => { if (!q.ok) throw new Error('food-places.json ' + q.status); return q.json(); }).then(l => l.map(place)).catch(e => { this.kitchens = null; throw e; }); }
   /** vehicle: from createVehicle(). It decides what work there is. Not possible during a job. */
   setVehicle(vehicle) {
     if (this.active) return false; this.vehicle = vehicle; this.seat.position.set(...(vehicle.pillion ? [0, 0, 0] : [-.15, .5, .5])); this.ride = this.bill = null; this.next = 4; this._to(this.stats.online ? 'wait' : 'off'); return true;
@@ -144,7 +145,7 @@ export class MumbaiRides {
     const k = Object.keys(by); if (!k.length) return null; let t = Math.random() * k.reduce((a, n) => a + WANT[n], 0); for (const n of k) if ((t -= WANT[n]) <= 0) return { ...pick(by[n]) }; return { ...pick(by[k[0]]) };
   }
   async _find() {
-    const { x, z } = this.me, here = this._here(); if (!here) return null; const service = pick(this.services), food = service === 'food', S = this.stats, first = (food ? S.orders : service === 'bike' ? S.bikeRides : S.rides) === 0, lo = 150, spots = food ? await this._kitchens() : this.places; let near, ways;
+    const { x, z } = this.me, here = this._here(); if (!here) return null; const service = pick(this.services), food = service === 'food', S = this.stats, first = (food ? S.orders : service === 'bike' ? S.bikeRides : S.rides) === 0, lo = 150, spots = food ? await this.foodPlaces() : this.places; let near, ways;
     for (const far of [900, 1800, 3500, 7000, 15000]) {                           // ahead of the player by road, so nobody asks for a ride on the wrong side of a long divider
       ways = await this.roads.reach(here, far); near = spots.filter(p => ways.get(p.edge) >= lo); if (near.length > 2 || (!food && this._kerb(ways, lo))) break;
     }

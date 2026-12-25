@@ -43,19 +43,24 @@ export class MumbaiCity {
     const b = new Uint8Array(d);                                           // some servers unzip on the way, so look before unzipping
     return b[0] === 31 && b[1] === 139 ? new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : d;
   }
-  async _loadBuildings(k) {
-    const t = { ready: false, cells: [] }; this.tiles.set(k, t); let b; try { b = await this._get('buildings', k, 'bin'); } catch (e) { this.tiles.delete(k); this.lastError = e; return; }
+  /** The buildings of one tile: outline p (x, z pairs in metres), height h, base, type, area and name. */
+  async readBuildings(k) {
+    const b = await this._get('buildings', k, 'bin'), out = [];
     const [N, V, L] = new Uint32Array(b, 0, 3), T = this.m.buildings.tileSize, [ti, tj] = k.split('_').map(Number); let o = 12;
     const take = (C, n) => { const a = new C(b.slice(o, o + n * C.BYTES_PER_ELEMENT)); o += n * C.BYTES_PER_ELEMENT; return a; };
     const cnt = take(Uint8Array, N), type = take(Uint8Array, N), h = take(Uint16Array, N), base = take(Uint8Array, N), a0 = take(Uint16Array, N * 2), d = take(Int16Array, (V - N) * 2);
-    const names = new Map(JSON.parse(new TextDecoder().decode(new Uint8Array(b, o, L)))), by = new Map();
+    const names = new Map(JSON.parse(new TextDecoder().decode(new Uint8Array(b, o, L))));
     for (let i = 0, q = 0; i < N; i++) {
       const p = new Float32Array(cnt[i] * 2); let x = a0[2 * i], z = a0[2 * i + 1]; p[0] = ti * T + x / 10; p[1] = tj * T + z / 10; let ar = 0;
       for (let c = 1; c < cnt[i]; c++, q++) { x += d[2 * q]; z += d[2 * q + 1]; p[2 * c] = ti * T + x / 10; p[2 * c + 1] = tj * T + z / 10; }
       for (let c = 0, e = cnt[i] - 1; c < cnt[i]; e = c++) ar += (p[2 * e] - p[0]) * (p[2 * c + 1] - p[1]) - (p[2 * c] - p[0]) * (p[2 * e + 1] - p[1]);
-      const key = Math.floor(p[0] / CELL) + '_' + Math.floor(p[1] / CELL); let l = by.get(key); if (!l) by.set(key, l = []);
-      l.push({ p, h: h[i] / 10, base: base[i], type: type[i], area: Math.abs(ar) / 2, name: names.get(i) });
+      out.push({ p, h: h[i] / 10, base: base[i], type: type[i], area: Math.abs(ar) / 2, name: names.get(i) });
     }
+    return out;
+  }
+  async _loadBuildings(k) {
+    const t = { ready: false, cells: [] }, by = new Map(); this.tiles.set(k, t); let all; try { all = await this.readBuildings(k); } catch (e) { this.tiles.delete(k); this.lastError = e; return; }
+    for (const b of all) { const key = Math.floor(b.p[0] / CELL) + '_' + Math.floor(b.p[1] / CELL); let l = by.get(key); if (!l) by.set(key, l = []); l.push(b); }
     for (const [key, list] of by) {                                         // tiles can share a border cell, so the key also names the tile
       const c = { key, id: key + '@' + k, list, mesh: null }; t.cells.push(c); this.cells.set(c.id, c);
     }
