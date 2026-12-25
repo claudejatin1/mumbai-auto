@@ -47,20 +47,20 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 <section id="map"><canvas id="mc"></canvas><div id="bar"><input id="find" type="search" placeholder="Go to a place, such as Bandra" aria-label="Go to a place" autocomplete="off"><button id="close">Close</button></div><div id="list"></div><div id="hint">Tap the map to set a destination. Drag to move, pinch or scroll to zoom.</div></section>
 <div id="osm"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, Overture Maps, Google, Microsoft, ESA</div>
 <div id="load"><h1>Mumbai roads</h1><p id="lt">Loading the road network</p></div>
+<script>
+// Browsers keep files for ten minutes, so after an update an old module can meet a new one and the game cannot start. Ask for the current version of every file in js/ first. List new files here.
+const MODULES = ['city', 'cockpit', 'figures', 'guide', 'mobile', 'nitro', 'people', 'phone', 'rides', 'roads', 'scenery', 'traffic', 'vehicles', 'youtube'].map(f => `js/mumbai-${f}.js`);
+const refresh = cache => Promise.all(MODULES.map(f => fetch(f, { cache }).then(r => r.blob()).catch(() => {})));
+async function heal() {                                                              // the start failed: fetch everything again and reload, once
+  try { if (window.game || Date.now() - (sessionStorage.getItem('mumbai-heal') || 0) < 60000) return false; sessionStorage.setItem('mumbai-heal', Date.now()); } catch { return false; }
+  document.getElementById('lt').textContent = 'Getting the latest version'; await refresh('reload'); location.reload(); return true;
+}
+</script>
 <script type="module">
-import * as THREE from 'three';
-import { MumbaiRoads, FLAG } from './js/mumbai-roads.js';
-import { MumbaiCity } from './js/mumbai-city.js';
-import { MumbaiScenery } from './js/mumbai-scenery.js';
-import { MumbaiTraffic } from './js/mumbai-traffic.js';
-import { MumbaiPeople } from './js/mumbai-people.js';
-import { MumbaiRides } from './js/mumbai-rides.js';
-import { RouteGuide } from './js/mumbai-guide.js';
-import { RidePhone } from './js/mumbai-phone.js';
-import { PLAYER_VEHICLES, createVehicle } from './js/mumbai-vehicles.js';
-import { MobilePlay, SmoothFrames } from './js/mumbai-mobile.js';
-const $ = i => document.getElementById(i), fail = e => { $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; console.error(e); };
+const $ = i => document.getElementById(i), fail = async e => { console.error(e); if (await heal()) return; $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; };
 try {
+await Promise.race([refresh('no-cache'), new Promise(r => setTimeout(r, 5000))]);
+const [THREE, { MumbaiRoads, FLAG }, { MumbaiCity }, { MumbaiScenery }, { MumbaiTraffic }, { MumbaiPeople }, { MumbaiRides }, { RouteGuide }, { RidePhone }, { PLAYER_VEHICLES, createVehicle }, { MobilePlay, SmoothFrames }, { Nitro }] = await Promise.all(['three', './js/mumbai-roads.js', './js/mumbai-city.js', './js/mumbai-scenery.js', './js/mumbai-traffic.js', './js/mumbai-people.js', './js/mumbai-rides.js', './js/mumbai-guide.js', './js/mumbai-phone.js', './js/mumbai-vehicles.js', './js/mumbai-mobile.js', './js/mumbai-nitro.js'].map(f => import(f)));
 const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
 const J = f => fetch('data/' + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); });
 const [places, overview, water] = await Promise.all([J('places.json'), J('overview.json'), J('water.json')]);
@@ -97,12 +97,12 @@ async function settle(x, z) { const end = performance.now() + 45000; while (perf
 let jumping = false;                                                             // no frames meanwhile: they would keep loading the old place and unloading the new one
 async function jump(x, z, name) { jumping = true; try { await travel(x, z, name); } finally { jumping = false; } }
 async function travel(x, z, name) {
-  $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; follow(null, null); S.resume = false; await wait(30); await settle(x, z);
+  $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; follow(null, null); S.resume = false; nitro.stop(); await wait(30); await settle(x, z);
   const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
   if (n) { const p = roads.pointAt(n.edge, n.s, roads.laneOffset(n.edge, 1, 0)); Object.assign(S, { x: p.x, y: p.y, z: p.z, h: Math.atan2(-p.dirX, -p.dirZ), v: 0 }); } else Object.assign(S, { x, z, y: 0, v: 0 });
   camPos = null; traffic.reset(); people.reset(); $('load').style.display = 'none';
 }
-function setAuto(on) { S.auto = on; $('auto').setAttribute('aria-pressed', on); }
+function setAuto(on) { S.auto = on; if (on) nitro.stop(); $('auto').setAttribute('aria-pressed', on); }
 async function plan(x, z) {
   const a = roads.nearest(S.x, S.z, S.y, { range: 400 }); if (!a) return false;
   const g = await roads.loadGraph(); let best = -1, bd = Infinity;                  // destination may be far away: use the region graph
@@ -130,24 +130,27 @@ function pilot(dt) {                                                            
   let a = Math.atan2(-(p.x - S.x), -(p.z - S.z)) - S.h; a = Math.atan2(Math.sin(a), Math.cos(a));
   const tv = Math.min(n.edge.speed / 3.6, 60 / 3.6, Math.max(3, 17 - Math.abs(a) * 22), traffic.safeSpeed(n), Math.max(2, Math.sqrt(5 * rest))); return [THREE.MathUtils.clamp(a * 2.6, -1, 1), S.v < tv ? 1 : S.v > tv + (tv < 4 ? .3 : 1.5) ? -1 : 0];
 }
+const nitro = new Nitro(() => { S.resume = false; if (S.auto) setAuto(false); });
 let mobile = null, camPos = null, tilt = 0, pitch = 0;
 function use(id) {                                                                   // not in the middle of a job
   if (rides.active || !PLAYER_VEHICLES[id]) return false; const next = garage[id] ??= createVehicle(id); if (car) rig.remove(car.group); car = next; rig.add(car.group); car.seat.add(rides.seat); S.v = 0; tilt = 0;
-  rides.setVehicle(car); traffic.setPlayer(car.spec.size); view(S.cam); $('ride').textContent = car.spec.short; try { localStorage.setItem('mumbai-vehicle', id); } catch { /* not saved */ } return true;
+  nitro.fit(car.spec); car.boost(0); rides.setVehicle(car); traffic.setPlayer(car.spec.size); view(S.cam); $('ride').textContent = car.spec.short; try { localStorage.setItem('mumbai-vehicle', id); } catch { /* not saved */ } return true;
 }
 const VIEWS = [['Behind', 7.5, 3.4, 6], ['Driver'], ['High', 22, 13, 8], ['Above', 60, 85, 5]], DRIVER = 1;   // name, metres back, metres up, metres ahead to look at
 function view(i) { S.cam = i; const inside = i === DRIVER; for (const o of car.outside) o.visible = !inside; car.cockpit.group.visible = inside; car.cockpit.reset(); camPos = null; $('cam').textContent = 'View: ' + VIEWS[i][0]; $('gl').style.cursor = inside ? 'grab' : ''; lens(); }
-function lens() { const inside = S.cam === DRIVER; cam.aspect = ($('gl').clientWidth || innerWidth) / ($('gl').clientHeight || innerHeight); cam.near = inside ? .2 : .8; cam.fov = inside ? THREE.MathUtils.clamp(88 - 16 * cam.aspect, 62, 80) : 62; cam.updateProjectionMatrix(); }
+function lens() { const inside = S.cam === DRIVER; cam.aspect = ($('gl').clientWidth || innerWidth) / ($('gl').clientHeight || innerHeight); cam.near = inside ? .2 : .8; cam.fov = inside ? THREE.MathUtils.clamp(88 - 16 * cam.aspect, 62, 80) : 62; cam.fov += 14 * nitro.power; cam.updateProjectionMatrix(); }
 function step(dt) {
   let steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0), gas = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
   if (S.auto) [steer, gas] = pilot(dt);
-  const on = S.near?.onRoad, C = car.spec, top = on ? C.top : C.dirt;
-  S.v += gas > 0 ? C.pull * gas * (1 - S.v / top) * dt : gas < 0 ? (S.v > .2 ? -11 : -3) * dt : -Math.sign(S.v) * Math.min(Math.abs(S.v), 1.4 * dt);
-  S.v = Math.max(-4, S.v); if (S.v > top) S.v -= (S.v - top) * 3 * dt;
+  if (keys.down) nitro.stop(); const was = nitro.power; nitro.update(dt); if (nitro.power !== was) lens(); car.boost(nitro.power); if (nitro.on) gas = 1;
+  const on = S.near?.onRoad, C = car.spec, N = nitro.on && C.nitro, top = on ? (N || C).top : C.dirt * (N ? 1.5 : 1), pull = (N || C).pull;
+  S.v += gas > 0 ? pull * gas * (1 - S.v / top) * dt : gas < 0 ? (S.v > .2 ? -11 : -3) * dt : -Math.sign(S.v) * Math.min(Math.abs(S.v), 1.4 * dt);
+  S.v = Math.max(-4, S.v); if (S.v > top) S.v -= (S.v - top) * (on ? 1.2 : 3) * dt;   // after a boost the speed fades
   S.h += steer * dt * C.turn * Math.min(1, Math.abs(S.v) / 4) * Math.sign(S.v || 1) / (1 + Math.abs(S.v) * .045);
   S.x -= Math.sin(S.h) * S.v * dt; S.z -= Math.cos(S.h) * S.v * dt; tilt += (THREE.MathUtils.clamp(steer * S.v * C.lean, -C.tip, C.tip) - tilt) * Math.min(1, dt * 6);
   S.hit = false; const hit = !S.auto && city.collide(S.x, S.z, C.wall, S.y); if (hit) { S.x = hit.x; S.z = hit.z; S.hit = Math.abs(S.v) > 2.5; S.v *= 1 - Math.min(1, 4 * dt); }
   const bump = traffic.collide(S.x, S.z, C.bump, S.y, !S.auto); if (bump) { S.hit ||= Math.abs(S.v) > 2.5; S.x = bump.x; S.z = bump.z; if (!S.auto) S.v *= 1 - Math.min(1, 5 * dt); }
+  if (S.hit) nitro.stop();
   const n = S.near = roads.nearest(S.x, S.z, S.y, { range: 40 }); let gy = 0;
   if (n) {
     const e = n.edge, half = e.width / 2 - .75, wall = Math.abs(n.y) > 1.3;             // parapets hold you on flyovers and in underpasses
@@ -219,7 +222,7 @@ $('cam').onclick = () => view((S.cam + 1) % VIEWS.length);
   gl.onpointerup = gl.onpointercancel = gl.onlostpointercapture = e => { if (e.pointerId === id) { id = null; car.cockpit.held = false; } };
 }
 const KEY = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape') open(false); if (e.repeat) return; if (KEY[e.code]) { if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') { keys[KEY[e.code]] = 1; S.resume = false; if (S.auto) setAuto(false); } } if (e.code === 'KeyM') open(!$('map').classList.contains('on')); if (e.code === 'KeyC') $('cam').click(); if (e.code === 'KeyV') $('ride').click(); });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape') open(false); if (e.repeat) return; if (KEY[e.code]) { if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') { keys[KEY[e.code]] = 1; S.resume = false; if (S.auto) setAuto(false); } } if (e.code === 'KeyM') open(!$('map').classList.contains('on')); if (e.code === 'KeyC') $('cam').click(); if (e.code === 'KeyV') $('ride').click(); if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') nitro.toggle(); });
 addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
 const play = new MobilePlay(keys, () => { S.resume = false; if (S.auto) setAuto(false); });
 const size = () => { const w = $('gl').clientWidth || innerWidth, h = $('gl').clientHeight || innerHeight; R.setSize(w, h, false); lens(); if ($('map').classList.contains('on')) drawMap(); }; new ResizeObserver(size).observe($('gl')); size();
@@ -230,6 +233,6 @@ await jump(...from); if (hot?.job) rides.restore(hot.job); mobile = new RidePhon
 const redirect = () => { if (S.auto) return; (rides.active ? rides.reroute() : S.dest ? plan(S.dest.x, S.dest.z) : Promise.resolve()).catch(console.error); };
 let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); people.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
 const loop = t => { const ms = t - t0, dt = Math.min(.05, ms / 1000); t0 = t; if (!jumping && !$('map').classList.contains('on')) { smooth.add(ms); frame(dt); R.render(scene, cam); } else smooth.skip(); if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, play, smooth, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, use, get car() { return car; }, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+window.game = { S, play, nitro, smooth, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, use, get car() { return car; }, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>

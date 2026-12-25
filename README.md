@@ -123,6 +123,10 @@ On the two-wheelers the requests are bike taxi rides and food orders; either can
 
 The YouTube button on the in-game phone opens `js/mumbai-youtube.js`: live channels, new songs (`CHANNELS` at the top of the file) and a box for any YouTube link. The video plays on the phone under the directions while you drive, in YouTube's own embedded player, so ads, age limits and blocked videos work as on YouTube. There is no search inside the game, because that needs a YouTube API key. YouTube requires the player to be at least 200 by 200 pixels with nothing on top of it, so the video pauses while the full map is open.
 
+### Nitro boost
+
+Shift, E or the Nitro button gives the auto rickshaw a boost to about 120 km/h (`js/mumbai-nitro.js`). One press burns until the tank is empty, after 4 seconds. Braking, hitting something or a second press stops it. The tank refills in 14 seconds and needs a quarter to start again. Starting a boost turns the autopilot off. To give another vehicle nitro, add `nitro: { top, pull }` to its entry in `PLAYER_VEHICLES`; flames also need `exhaustFlames` on its model.
+
 ### First person view
 
 The View button (or C) goes through Behind, Driver, High and Above. In the driver's view, drag to look around; the head turns back to the road while driving.
