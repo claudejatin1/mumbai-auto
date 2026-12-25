@@ -64,6 +64,18 @@ traffic.setCount(150);                             // lighter traffic; traffic.r
 
 Vehicles are motorbikes, scooters, autos, black and yellow taxis, hatchbacks, sedans, SUVs, tempos, trucks and red single and double-decker buses. Autos stay out of the island city, as in real life. They keep left, follow and overtake, squeeze into gaps, stop at mapped traffic signals and give way at other junctions. How busy each road is, the vehicle mix and the signal timing are invented, not measured, and turn restrictions are ignored. The settings are `TYPES`, `BUSY` and `CYCLE` at the top of the file.
 
+People are a module on top of the roads, buildings and scenery:
+
+```js
+import { MumbaiPeople } from './js/mumbai-people.js';
+const people = new MumbaiPeople(roads, city, scenery, { count: 260, radius: 230 });   // 120 and 150 suit phones
+scene.add(people.group);
+people.update(dt, player, camera);                 // every frame, with the same player as the traffic
+people.setCount(100);                              // fewer people; people.reset() after a teleport
+```
+
+They walk along the footpaths and round the corner of the block, wait under bus shelters and on ground-level station platforms, buy and sell at stalls, stroll and chat in parks and on beaches, and play cricket on open grounds. They run out of the player's way and cannot be hit. Nobody crosses the street, and vehicles do not react to people. Where people are and how many is invented.
+
 Ride missions are three small modules: `mumbai-rides.js` holds the rules, passengers and kerb markers, `mumbai-guide.js` gives turn-by-turn directions, and `mumbai-phone.js` is the phone on the screen:
 
 ```js
