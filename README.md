@@ -119,6 +119,10 @@ car.carry(true);                                   // show the food box
 
 On the two-wheelers the requests are bike taxi rides and food orders; either can be switched off on the phone (`rides.setDuty('food', false)`). Food is collected at a real restaurant, cafe or bakery from the map and taken to a nearby street or place. Bike taxi fares follow the Maharashtra fare set in September 2025 (₹15 for the first 1.5 km, then ₹10.27 per km, `BIKE_FARE`). Delivery pay (`DELIVERY`), dishes, customers and speeds are invented.
 
+### Nitro boost
+
+Shift, E or the Nitro button gives the auto rickshaw a boost to about 120 km/h (`js/mumbai-nitro.js`). One press burns until the tank is empty, after 4 seconds. Braking, hitting something or a second press stops it. The tank refills in 14 seconds and needs a quarter to start again. Starting a boost turns the autopilot off. To give another vehicle nitro, add `nitro: { top, pull }` to its entry in `PLAYER_VEHICLES`; flames also need `exhaustFlames` on its model.
+
 ### First person view
 
 The View button (or C) goes through Behind, Driver, High and Above. In the driver's view, drag to look around; the head turns back to the road while driving.

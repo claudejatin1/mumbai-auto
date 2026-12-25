@@ -2,13 +2,15 @@
 import * as THREE from 'three';
 import { seated } from './mumbai-figures.js';
 import { Cockpit, RiderView } from './mumbai-cockpit.js';
+import { exhaustFlames } from './mumbai-nitro.js';
 
 /**
  * work: services from mumbai-rides.js. top, dirt: top speed on and off the road, m/s. pull: acceleration, m/s2. turn: steering. lean: how far it leans into a corner.
  * wall, bump: radius for hitting buildings and vehicles, metres. size: what the traffic sees. step: where a passenger gets on, metres to the left of the middle.
+ * nitro: top speed on the road and acceleration during a boost; leave it out for a vehicle without nitro.
  */
 export const PLAYER_VEHICLES = {
-  auto: { name: 'Auto rickshaw', short: 'Auto', note: 'Carries passengers at the meter fare', work: ['auto'], top: 22, dirt: 7, pull: 5.2, turn: 1.9, lean: .006, tip: .3, wall: .85, bump: .7, size: { l: 2.7, w: 1.35, h: 1.9 }, step: 1.15 },
+  auto: { name: 'Auto rickshaw', short: 'Auto', note: 'Carries passengers at the meter fare', work: ['auto'], top: 22, dirt: 7, pull: 5.2, turn: 1.9, lean: .006, tip: .3, wall: .85, bump: .7, size: { l: 2.7, w: 1.35, h: 1.9 }, step: 1.15, nitro: { top: 36, pull: 13 } },
   scooty: { name: 'Scooty', short: 'Scooty', note: 'Light and easy to turn', work: ['bike', 'food'], top: 23, dirt: 8, pull: 5.6, turn: 2.25, lean: .03, tip: .42, wall: .5, bump: .42, size: { l: 1.8, w: .7, h: 1.7 }, step: .8 },
   bike: { name: 'Motorbike', short: 'Motorbike', note: 'The fastest of the three', work: ['bike', 'food'], top: 29, dirt: 9, pull: 7.4, turn: 2, lean: .034, tip: .55, wall: .5, bump: .42, size: { l: 2, w: .75, h: 1.7 }, step: .8 },
 };
@@ -35,8 +37,9 @@ function autoRickshaw() {
   add(new THREE.SphereGeometry(.12), mat(0xfff3c4, { emissive: 0xffe9a0 }), 0, .85, -1.38);
   for (const x of [-.5, .5]) add(new THREE.BoxGeometry(.16, .12, .03), mat(0xc22a1a, { emissive: 0x801005 }), x, .8, 1.37);
   for (const [x, z] of [[0, -1.05], [-.58, .85], [.58, .85]]) { const w = add(new THREE.CylinderGeometry(.26, .26, .14, 14).rotateZ(Math.PI / 2), mat(0x0c0c0b), x, .26, z); wheels.push({ o: w, r: .26 }); }
-  group.add(seat); const outside = [...group.children]; group.add(shadow(.62, 1.05), cockpit.group);
-  return { group, wheels, seat, outside, cockpit };
+  const flames = exhaustFlames([[-.34, .46, 1.46], [.34, .46, 1.46]]); group.add(flames.pipes, flames.group);
+  const outside = [...group.children].filter(o => o !== flames.group); group.add(seat); outside.push(seat); group.add(shadow(.62, 1.05), cockpit.group);
+  return { group, wheels, seat, outside, cockpit, flames };
 }
 
 function twoWheeler(id) {
@@ -81,6 +84,8 @@ export function createVehicle(id) {
     id, spec: PLAYER_VEHICLES[id], ...v,
     /** Every frame. steer: -1 right to 1 left, speed in m/s. */
     update(dt, steer, speed) { for (const w of v.wheels) w.o.rotation.x -= speed * dt / w.r; if (v.front) { turn += (steer * .5 / (1 + Math.abs(speed) * .25) - turn) * Math.min(1, dt * 8); v.front.rotation.y = turn; } },
+    /** Exhaust flames of the nitro boost, 0 to 1. */
+    boost(power) { v.flames?.set(power); },
     /** Show or hide the food box. */
     carry(on) { if (v.box) v.box.visible = on; },
   };
