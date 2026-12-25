@@ -42,6 +42,9 @@ export class MumbaiTraffic {
   update(dt, player, camera = null) {
     const me = this.me; me.x = player.x; me.y = player.y; me.z = player.z; me.v = Math.abs(player.v); const back = player.v < 0 ? -1 : 1; me.fx = -Math.sin(player.h) * back; me.fz = -Math.cos(player.h) * back;
     me.polite = !!player.auto; me.bold -= dt; me.still = me.v < .4 && !me.red ? me.still + dt : 0; if (me.polite && me.still > 3 && me.bold <= -3) me.bold = 3;   // a self-driving player loses patience like everyone else
+    if (Math.hypot(me.x - (me.ax ?? 1e9), me.z - (me.az ?? 1e9)) > 3 || (me.red && me.polite)) { me.ax = me.x; me.az = me.z; me.stuck = 0; } else if ((me.stuck += dt) > 35) {   // longer than any red light: a knot that will not undo itself, so take out whoever blocks the player
+      me.stuck -= 1.5; let hit = null, near = 14; for (const c of this._around(me.x, me.z)) { if (c.player || c.dying || c.v > .5 || Math.abs(c.y - me.y) > 2) continue; const q = this._box(me, c); if (q.f > 0 && Math.abs(q.side) < q.half + .3 && q.gap < near) { near = q.gap; hit = c; } } if (hit) hit.dying = true;
+    }
     this.time += dt; if ((this.scan -= dt) <= 0) { this.scan = 1; this._scan(); }
     this._spawn(camera);
     this.grid.clear(); this._put(me); for (const c of this.cars) this._put(c);

@@ -149,10 +149,24 @@ export class MumbaiRoads {
       for (let i = 0; i < E; i++) { g.adj[at[g.ab[2 * i]]++] = 2 * i; g.adj[at[g.ab[2 * i + 1]]++] = 2 * i + 1; }
       g.no = new Set(); g.only = new Map();
       for (let i = 0; i < T; i++) { const [f, v, t, k] = g.turns.subarray(4 * i, 4 * i + 4), key = f + '_' + v; if (k) { if (!g.only.has(key)) g.only.set(key, new Set()); g.only.get(key).add(t); } else g.no.add(key + '_' + t); }
-      return g;
-    })();
+      return this.graphNow = g;
+    })().catch(e => { this.graph = null; throw e; });
   }
-  /** Fastest route between two spots given as {edge id, s along it}. Obeys one-ways and turn restrictions. */
+  /** Roads that can be reached by driving at most limit metres from {edge, s, dir}. Returns a Map of edge id to metres driven when entering it. Obeys the same rules as route(). */
+  async reach(from, limit = 2000) {
+    const g = await this.loadGraph(), out = new Map(), best = new Map(), ow = e => g.flags[e] & FLAG.oneway, L = g.len[from.edge], q = [];   // q: buckets of 25 m
+    const put = (d, m) => { if (m <= limit && m < (best.get(d) ?? Infinity)) { best.set(d, m); (q[m / 25 | 0] ??= []).push(d); } };
+    if (from.dir !== -1 || ow(from.edge)) put(2 * from.edge, L - from.s); if (from.dir !== 1 && !ow(from.edge)) put(2 * from.edge + 1, from.s);
+    for (let b = 0; b < q.length; b++) for (let k = 0; k < (q[b]?.length ?? 0); k++) {
+      const d = q[b][k], m = best.get(d), e = d >> 1, n = g.ab[2 * e + (d & 1 ? 0 : 1)], key = e + '_' + n, only = g.only.get(key); if ((m / 25 | 0) < b) continue;
+      for (let i = g.start[n]; i < g.start[n + 1]; i++) {
+        const t = g.adj[i], f = t >> 1; if ((t & 1 && ow(f)) || (f === e && g.start[n + 1] - g.start[n] > 1) || (only && !only.has(f)) || g.no.has(key + '_' + f) || g.flags[f] & FLAG.private) continue;
+        if (m < (out.get(f) ?? Infinity)) out.set(f, m); put(t, m + g.len[f]);
+      }
+    }
+    return out;
+  }
+  /** Fastest route between two spots given as {edge id, s along it}. from.dir (1 or -1) is the way the player faces, so a U-turn at the start is avoided. Obeys one-ways and turn restrictions. */
   async route(from, to, { avoidPrivate = true } = {}) {
     const g = await this.loadGraph(), S = 2 * g.E, cost = new Float32Array(S).fill(Infinity), prev = new Int32Array(S).fill(-1), done = new Uint8Array(S);
     const mid = g.ab[2 * to.edge], tx = g.pos[3 * mid] / 100, tz = g.pos[3 * mid + 2] / 100, VM = 100 / 3.6;
@@ -165,7 +179,7 @@ export class MumbaiRoads {
     const direct = from.edge === to.edge && (to.s >= from.s || !ow(from.edge));
     if (direct) return { edges: [{ id: from.edge, dir: to.s >= from.s ? 1 : -1 }], nodes: [], length: Math.abs(to.s - from.s), time: Math.abs(to.s - from.s) / v(from.edge) };
     const st = (d, c) => { if (c < cost[d]) { cost[d] = c; push(c + est(d), d); } };
-    st(2 * from.edge, (L - from.s) / v(from.edge)); if (!ow(from.edge)) st(2 * from.edge + 1, from.s / v(from.edge));
+    st(2 * from.edge, (L - from.s) / v(from.edge) + (from.dir < 0 ? 20 : 0)); if (!ow(from.edge)) st(2 * from.edge + 1, from.s / v(from.edge) + (from.dir > 0 ? 20 : 0));
     let end = -1, best = Infinity;
     while (hk.length) {
       if (hk[0] >= best) break;
