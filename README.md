@@ -102,6 +102,19 @@ A request comes in, the player accepts it, stops at the yellow ring, waits for t
 | `await reach({edge, s, dir}, metres)` | every road that can be reached within a driving distance |
 | `await route({edge, s}, {edge, s})` | fastest route over the whole region, obeying one-ways and turn bans |
 
+### First person view
+
+The View button (or C) goes through Behind, Driver, High and Above. In the driver's view, drag to look around; the head turns back to the road while driving.
+
+```js
+import { Cockpit } from './js/mumbai-cockpit.js';
+const cockpit = new Cockpit(); vehicle.add(cockpit.group); cockpit.group.visible = true;   // hide the outside model meanwhile
+cockpit.update(dt, steer, speed);                                               // steer: 1 left to -1 right, speed in m/s
+cockpit.place(camera, vehicle);                                                 // camera to the driver's eyes; use a near plane of about 0.2
+```
+
+The eye position (`eye`), the head and all cabin parts are in that one file.
+
 ## Data
 
 Units are metres: x = east, y = up, z = south. Origin (0, 0) is 19.05 N, 72.95 E.
