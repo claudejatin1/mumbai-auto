@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Mumbai road network</title>
-<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, with 1.8 million buildings, sea, creeks and lakes, built in Three.js from open map data. Roads are busy with moving autos, taxis, buses, bikes, cars and trucks. Drive a black and yellow auto rickshaw, take ride requests on an in-game phone, pick up passengers and drop them at real places for fares, tips and missions. You can also jump to any place, tap the map to get a route, or let the autopilot drive. A taxi driving game.">
+<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, with 1.8 million buildings, sea, creeks and lakes, built in Three.js from open map data. Roads are busy with moving autos, taxis, buses, bikes, cars and trucks, and people walk the footpaths, wait at bus stops and play cricket. Drive a black and yellow auto rickshaw, take ride requests on an in-game phone, pick up passengers and drop them at real places for fares, tips and missions. You can also jump to any place, tap the map to get a route, or let the autopilot drive. A taxi driving game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700;800&display=swap">
 <style>
@@ -53,6 +53,7 @@ import { MumbaiRoads, FLAG } from './js/mumbai-roads.js';
 import { MumbaiCity } from './js/mumbai-city.js';
 import { MumbaiScenery } from './js/mumbai-scenery.js';
 import { MumbaiTraffic } from './js/mumbai-traffic.js';
+import { MumbaiPeople } from './js/mumbai-people.js';
 import { MumbaiRides } from './js/mumbai-rides.js';
 import { RouteGuide } from './js/mumbai-guide.js';
 import { RidePhone } from './js/mumbai-phone.js';
@@ -75,6 +76,7 @@ const phone = matchMedia('(pointer:coarse)').matches, city = new MumbaiCity(road
 const scenery = new MumbaiScenery(roads, city, phone ? { near: 240, far: 600 } : {}); scene.add(scenery.group);
 scene.add(roads.group);
 const BUSY = phone ? { Busy: 320, Jam: 480, Light: 120, Off: 0 } : { Busy: 600, Jam: 900, Light: 220, Off: 0 }, traffic = new MumbaiTraffic(roads, { count: BUSY.Busy, max: phone ? 480 : 900, radius: phone ? 420 : 550 }); scene.add(traffic.group);
+const people = new MumbaiPeople(roads, city, scenery, phone ? { count: 120, max: 120, radius: 150 } : { count: 260, max: 260, radius: 230 }); scene.add(people.group);
 const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .09, 5).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: 0xffc814 }), 200), lamp = new THREE.InstancedMesh(new THREE.BoxGeometry(.45, 1.2, .45).translate(0, 5, 0), new THREE.MeshLambertMaterial({ color: 0x15140f }), 200);
 pole.frustumCulled = lamp.frustumCulled = false; pole.count = lamp.count = 0; scene.add(pole, lamp);
 
@@ -114,7 +116,7 @@ async function travel(x, z, name) {
   $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; follow(null, null); S.resume = false; await wait(30); await settle(x, z);
   const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
   if (n) { const p = roads.pointAt(n.edge, n.s, roads.laneOffset(n.edge, 1, 0)); Object.assign(S, { x: p.x, y: p.y, z: p.z, h: Math.atan2(-p.dirX, -p.dirZ), v: 0 }); } else Object.assign(S, { x, z, y: 0, v: 0 });
-  camPos = null; traffic.reset(); $('load').style.display = 'none';
+  camPos = null; traffic.reset(); people.reset(); $('load').style.display = 'none';
 }
 function setAuto(on) { S.auto = on; $('auto').setAttribute('aria-pressed', on); }
 async function plan(x, z) {
@@ -233,8 +235,8 @@ const size = () => { R.setSize(innerWidth, innerHeight, false); lens(); if ($('m
 const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8238, 18.9350); return [p.x, p.z, 'Marine Drive']; })();
 await jump(...from); if (hot?.job) rides.restore(hot.job); const mobile = new RidePhone(rides, guide);
 const redirect = () => { if (S.auto) return; (rides.active ? rides.reroute() : S.dest ? plan(S.dest.x, S.dest.z) : Promise.resolve()).catch(console.error); };
-let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
+let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); people.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
 const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!jumping && !$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, rides, guide, mobile, roads, city, scenery, traffic, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, cockpit, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+window.game = { S, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, cockpit, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>

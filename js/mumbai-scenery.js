@@ -24,7 +24,7 @@ export class MumbaiScenery {
       const k = i + '_' + j; if (!this.roads.tileSet.has(k) || far(i, j, T) > RT) continue; if (!this.tiles.has(k)) this._tile(k, i, j); if (!this.tiles.get(k)?.ready) wait = true;
     }
     for (const [k, t] of this.tiles) if (t.ready && far(t.i, t.j, T) > RT + 600) { this._clear(t.obj); t.tex.dispose(); this.tiles.delete(k); }
-    for (const [k, c] of this.cells) if (far(c.i, c.j, CELL) > this.far + 200) { this._clear(c.base); this._clear(c.detail); this.cells.delete(k); } else if (c.detail && far(c.i, c.j, CELL) > this.near + 120) { this._clear(c.detail); c.detail = null; c.gen = null; c.base.forEach(o => { o.visible = true; }); }
+    for (const [k, c] of this.cells) if (far(c.i, c.j, CELL) > this.far + 200) { this._clear(c.base); this._clear(c.detail); this.cells.delete(k); } else if (c.detail && far(c.i, c.j, CELL) > this.near + 120) { this._clear(c.detail); c.detail = null; c.items = null; c.gen = null; c.base.forEach(o => { o.visible = true; }); }
     do {
       let best = null, bd = Infinity, want = 0;
       for (let i = Math.floor((x - this.far) / CELL); i <= Math.floor((x + this.far) / CELL); i++) for (let j = Math.floor((z - this.far) / CELL); j <= Math.floor((z + this.far) / CELL); j++) {
@@ -56,11 +56,11 @@ export class MumbaiScenery {
     const g = new THREE.PlaneGeometry(T, T).rotateX(-Math.PI / 2).translate(T / 2, 0, T / 2), uv = g.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setY(q, 1 - uv.getY(q));
     const m = this.groundMat.clone(); m.onBeforeCompile = this.groundMat.onBeforeCompile; m.customProgramCacheKey = this.groundMat.customProgramCacheKey; m.map = t.tex; this._add(new THREE.Mesh(g, m), t.obj, X, Z, -19.5);
     const dec = (a, n) => { const r = []; let s = new Array(n).fill(0); for (let q = 0; q < a.length; q += n) { s = s.map((v, d) => v + a[q + d]); r.push(s.map(v => v / 10)); } return r; };
-    t.rails = (o.rails || []).map(r => [r[0], dec(r[1], 3)]); t.bus = o.bus || []; t.trees = o.trees || [];
+    t.rails = (o.rails || []).map(r => [r[0], dec(r[1], 3)]); t.bus = o.bus || []; t.trees = o.trees || []; t.platforms = (o.platforms || []).map(w => dec(w, 2));
     if (t.rails.length) this._rails(t, X, Z);
     const solid = new Geo();
     for (const w of o.walls || []) { const p = dec(w, 2); for (let q = 1; q < p.length; q++) solid.wall(p[q - 1], p[q], 0, 2, .2, rnd(p[0][0], p[0][1]) < .5 ? 0xb8ac93 : 0xa79f94); }
-    for (const w of o.platforms || []) { const p = dec(w, 2); solid.prism(p, 0, 1, 0x9d968a); }
+    for (const p of t.platforms) solid.prism(p, 0, 1, 0x9d968a);
     if (solid.n) this._add(new THREE.Mesh(solid.build(), this.solidMat), t.obj, X, Z);
     if (o.pylons) { const I = new THREE.InstancedMesh(this.geo.pylon, this.solidMat, o.pylons.length), M = new THREE.Matrix4(); o.pylons.forEach((p, q) => I.setMatrixAt(q, M.makeRotationY(p[2] / 100).setPosition(p[0] / 10, 0, p[1] / 10))); this._add(I, t.obj, X, Z); }
     if (o.wires) { const v = []; for (const w of o.wires) { const p = dec(w, 2); for (let q = 1; q < p.length; q++) { const a = p[q - 1], b = p[q], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l; for (const [s, h] of [[-4, 21], [4, 21], [-3, 26], [3, 26]]) for (let e = 0; e < 6; e++) for (const f of [e / 6, (e + 1) / 6]) v.push(a[0] + (b[0] - a[0]) * f + nx * s, h - 4 * f * (1 - f) * Math.min(6, l * .03), a[1] + (b[1] - a[1]) * f + nz * s); } } this._add(lines(v, this.wireMat), t.obj, X, Z); }
@@ -179,6 +179,7 @@ export class MumbaiScenery {
     const M = new THREE.Matrix4(), col = new THREE.Color(), TARP = [0x2d62a8, 0x2f7d5a, 0xc9472f, 0xd9a321, 0x3b8fb5, 0xb9b3a5, 0x8a3c6a];
     for (const n in items) if (items[n].length) { const I = new THREE.InstancedMesh(this.geo[n], this.tintMat, items[n].length); items[n].forEach((p, q) => { I.setMatrixAt(q, M.makeRotationY(p[3]).setPosition(p[0], p[1], p[2])); I.setColorAt(q, col.set(n === 'lamp' ? 0x8f9294 : TARP[Math.floor(p[4] * 7)])); }); this._add(I, list, X, Z); }
     if (cable.length) this._add(lines(cable, this.wireMat), list, X, Z);
+    c.items = items;                                                        // people gather at the stalls and shelters
   }
 
   // ---------------------------------------------------------------- shapes and materials
