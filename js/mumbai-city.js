@@ -1,12 +1,13 @@
 // Buildings and water for the Mumbai map, streamed around the player. Works beside MumbaiRoads and uses the same coordinates.
 import * as THREE from 'three';
+import { Geo } from './mumbai-scenery.js';
 
 const CELL = 500;
 
 export class MumbaiCity {
   /** @param {import('./mumbai-roads.js').MumbaiRoads} roads  @param {{radius?:number, waterRadius?:number}} opts how far buildings and water are drawn, metres */
   constructor(roads, opts = {}) {
-    this.base = roads.base; this.m = roads.manifest; this.radius = opts.radius ?? 1300; this.waterRadius = opts.waterRadius ?? 3500;
+    this.base = roads.base; this.m = roads.manifest; this.radius = opts.radius ?? 1300; this.waterRadius = opts.waterRadius ?? 3500; this.detailRadius = opts.detailRadius ?? 380; this.roads = roads;
     this.group = new THREE.Group(); this.tiles = new Map(); this.cells = new Map(); this.water = new Map(); this.packs = new Map(); this.busy = true;
     this.haveB = new Set(this.m.buildings.tiles.map(t => t[0] + '_' + t[1])); this.haveW = new Set(this.m.water.tiles.map(t => t.join('_')));
     this._materials(roads.groundMaterialProps);
@@ -24,12 +25,13 @@ export class MumbaiCity {
     let best = null, bd = this.radius;
     for (const c of this.cells.values()) { const d = far(c.key, CELL); if (d > this.radius + 250) this._drop(c); else if (!c.mesh && d < bd) { bd = d; best = c; } }
     if (best) this._build(best);                                            // one cell per call keeps frames smooth
-    return this.busy = !!best || wb.some(k => !this.tiles.get(k)?.ready) || ww.some(k => !this.water.get(k)?.ready);
+    const more = !best && this._details(x, z, far);
+    return this.busy = !!best || more || wb.some(k => !this.tiles.get(k)?.ready) || ww.some(k => !this.water.get(k)?.ready);
   }
 
   // ---------------------------------------------------------------- loading
   async _get(folder, k, kind) {
-    const n = this.m[folder].packSize, url = n ? this.base + folder + '/' + k.split('_').map(v => Math.floor(v / n)).join('_') + '.json' : this.base + folder + '/' + k + (kind === 'bin' ? '.bin.gz' : '.json');
+    const n = (this.m[folder] || this.m.scenery).packSize, url = n ? this.base + folder + '/' + k.split('_').map(v => Math.floor(v / n)).join('_') + '.json' : this.base + folder + '/' + k + (kind === 'bin' ? '.bin.gz' : '.json');
     const pull = async () => { const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); return n || kind !== 'bin' ? r.json() : r.arrayBuffer(); };
     let d;
     if (n) {                                                               // several tiles bundled in one file
@@ -96,8 +98,54 @@ export class MumbaiCity {
   /** Named buildings in the loaded area. */
   *landmarks(x, z, r = 300) { for (const c of this.cells.values()) for (const b of c.list) if (b.name && Math.hypot(b.p[0] - x, b.p[1] - z) < r) yield b; }
 
+  // ---------------------------------------------------------------- close-up detail: shop signs, awnings, balconies, roofs
+  _undetail(c) { c.job = null; if (c.extra) { this.group.remove(c.extra); c.extra.geometry.dispose(); c.extra = null; } }
+  _details(x, z, far) {
+    let best = null, bd = this.detailRadius; for (const c of this.cells.values()) { const d = far(c.key, CELL); if (d > this.detailRadius + 150) { if (c.extra || c.job) this._undetail(c); } else if (c.mesh && !c.extra && d < bd) { bd = d; best = c; } }
+    if (!best) return false; best.job ??= this._dress(best); const t = performance.now(); let r; do r = best.job.next(); while (!r.done && performance.now() - t < 3);
+    if (r.done) { best.job = null; best.extra = new THREE.Mesh(r.value.build(), this.detailMat); const [i, j] = best.key.split('_').map(Number); best.extra.position.set(i * CELL, 0, j * CELL); this.group.add(best.extra); } return true;
+  }
+  *_dress(c) {
+    const [ci, cj] = c.key.split('_').map(Number), X = ci * CELL, Z = cj * CELL, g = new Geo(), SIGN = [0xc62f2a, 0x1f5fa8, 0xe0b020, 0x23804a, 0xe8e2d2, 0xd8641f, 0x7b2d6b, 0x16324f], CLOTH = [0x2d62a8, 0x2f7d5a, 0xb8402c, 0xcfa030, 0x8b8578, 0x3b8fb5], WALL = [0xb9a988, 0xa99480, 0x98a3a5, 0xaaa79c, 0x9ba088, 0xab946a, 0x94756a];
+    for (const b of c.list) {
+      const p = b.p, n = p.length / 2, sd = Math.abs(p[0] * 73.1 + p[1] * 31.7) * 10 | 0, R = k => { let h = Math.imul(sd + k * 7919, 2654435761); h ^= h >>> 15; h = Math.imul(h, 1597334677); return ((h ^ h >>> 13) >>> 0) / 4294967296; }, small = b.area < 70 && b.h < 9; if (b.type === 7 || b.base > 2) continue;
+      const shops = b.h > 4.2 && [0, 2, 3].includes(b.type), balcony = b.h > 8 && b.area > 70 && [0, 1, 2].includes(b.type) && R(1) < .72, wall = WALL[sd % 7], floors = Math.min(24, Math.floor(b.h / 3.1)); let cx = 0, cz = 0;
+      for (let q = 0, e = n - 1; q < n; e = q++) {
+        const x1 = p[2 * e] - X, z1 = p[2 * e + 1] - Z, x2 = p[2 * q] - X, z2 = p[2 * q + 1] - Z, l = Math.hypot(x2 - x1, z2 - z1); cx += x2 / n; cz += z2 / n; if (l < .4) continue; const dx = (x2 - x1) / l, dz = (z2 - z1) / l, ox = dz, oz = -dx;
+        if (!small && b.area > 45) g.wall([x1 - ox * .1, z1 - oz * .1], [x2 - ox * .1, z2 - oz * .1], b.h, b.h + .85, .2, wall);   // parapet
+        else if (l > 2) g.face([x1 + ox * .45, b.h - .12, z1 + oz * .45], [x2 + ox * .45, b.h - .12, z2 + oz * .45], [x1, b.h + .06, z1], [x2, b.h + .06, z2], [0x6b7780, 0x7a5540, 0x3f6d95][sd % 3]);   // eaves
+        if (l < 3.2) continue;
+        if (shops || small) {
+          const mx = (x1 + x2) / 2 + ox, mz = (z1 + z2) / 2 + oz, near = this.roads.nearest(mx + X, mz + Z, 0, { range: 13 });
+          if (near && near.edge.cls < 8 && (near.x - X - mx) * ox + (near.z - Z - mz) * oz > -1) {
+            const k = Math.max(1, Math.floor(l / 3.3)), w = l / k, room = near.dist - near.edge.width / 2;
+            for (let a = 0; a < k; a++) {
+              const r = R(q * 31 + a), r2 = R(q * 37 + a + 5), x = x1 + dx * w * (a + .5), z = z1 + dz * w * (a + .5), top = small ? Math.min(2.5, b.h - .3) : 3.05;
+              if (!small || r < .35) g.box(x + ox * .1, z + oz * .1, dx, dz, w * .93, .2, top - .62, top + (r2 < .25 && !small ? .35 : 0), SIGN[Math.floor(r * 977) % 8]);
+              if (!small) { const t = SIGN[Math.floor(r * 977) % 8] === 0xe8e2d2 || SIGN[Math.floor(r * 977) % 8] === 0xe0b020 ? 0x8c1c1c : 0xf3eedd, bw = w * (.22 + .2 * r2), sx = x + ox * .22, sz = z + oz * .22; g.face([sx - dx * bw, top - .42, sz - dz * bw], [sx + dx * bw, top - .42, sz + dz * bw], [sx - dx * bw, top - .2, sz - dz * bw], [sx + dx * bw, top - .2, sz + dz * bw], t); }
+              if (r2 > .45 && room > .3) { const d = Math.min(1.3, room), y = top - .62, A = [x - dx * w * .46, z - dz * w * .46], B = [x + dx * w * .46, z + dz * w * .46]; g.face([A[0], y, A[1]], [B[0], y, B[1]], [A[0] + ox * d, y - .38, A[1] + oz * d], [B[0] + ox * d, y - .38, B[1] + oz * d], CLOTH[Math.floor(r2 * 991) % 6]); }
+            }
+          }
+        }
+        if (balcony && l > 4.6) {
+          const k = Math.floor(l / 5.4) || 1, w = l / k, solid = R(2) < .5, bw = Math.min(w * .62, 3.4);
+          for (let a = 0; a < k; a++) { if (R(q * 41 + a) < .3) continue; const x = x1 + dx * w * (a + .5), z = z1 + dz * w * (a + .5); for (let f = 1; f < floors; f++) { const y = f * 3.1, r = R(q * 43 + a * 7 + f); g.box(x + ox * .45, z + oz * .45, dx, dz, bw, .9, y - .12, y + (solid || r < .3 ? .9 : .06), r < .3 ? CLOTH[Math.floor(r * 997) % 6] : wall); if (!solid && r >= .3) g.face([x - dx * bw / 2 + ox * .88, y + .8, z - dz * bw / 2 + oz * .88], [x + dx * bw / 2 + ox * .88, y + .8, z + dz * bw / 2 + oz * .88], [x - dx * bw / 2 + ox * .88, y + .95, z - dz * bw / 2 + oz * .88], [x + dx * bw / 2 + ox * .88, y + .95, z + dz * bw / 2 + oz * .88], 0x3a3834); } }
+        }
+        if (floors > 1 && !small) for (let f = 1; f < Math.min(floors, 9); f++) if (R(q * 47 + f) < .3) { const t = .8 + R(q * 53 + f) * (l - 1.6); g.box(x1 + dx * t + ox * .22, z1 + dz * t + oz * .22, dx, dz, .85, .42, f * 3.1 + .25, f * 3.1 + .85, 0xc4c2bb); }   // air conditioners
+      }
+      const inside = (x, z) => { let s = false; for (let a = 0, e = n - 1; a < n; e = a++) { const za = p[2 * a + 1] - Z, ze = p[2 * e + 1] - Z, xa = p[2 * a] - X, xe = p[2 * e] - X; if ((za > z) !== (ze > z) && x < (xe - xa) * (z - za) / (ze - za) + xa) s = !s; } return s; };
+      if (b.area > 45 && b.h > 5.5) {
+        const l = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1, dx = (p[2] - p[0]) / l, dz = (p[3] - p[1]) / l, s = Math.sqrt(b.area) * .24, on = (a, e, r) => { const x = cx + dx * a - dz * e, z = cz + dz * a + dx * e; return inside(x + r, z) && inside(x - r, z) && inside(x, z + r) && inside(x, z - r) ? [x, z] : null; };
+        if (b.area > 110) { const o = on(s * (R(5) - .5), s * (R(6) - .5), 1.8); if (o) { g.box(o[0], o[1], dx, dz, 3, 2.6, b.h, b.h + 2.5, wall); if (b.h > 14) g.box(o[0], o[1], dx, dz, 2.6, 2.2, b.h + 2.5, b.h + 4, 0x8d887f); } }
+        for (let a = 0; a < 1 + Math.min(4, b.area / 120); a++) { const o = on(s * 2.4 * (R(7 + a) - .5), s * 2.4 * (R(17 + a) - .5), 1); if (!o) continue; const r = .55 + .3 * R(27 + a); for (let k = 0; k < 2; k++) g.box(o[0], o[1], Math.cos(k * .785), Math.sin(k * .785), r * 1.7, r * 1.7, b.h, b.h + 1.5 + r * .4 - k * .02, R(37 + a) < .75 ? 0x201f1e : 0xd8d5cb); }   // water tanks
+      }
+      yield;
+    }
+    return g;
+  }
+
   // ---------------------------------------------------------------- meshes
-  _drop(c) { if (!c.mesh) return; this.group.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
+  _drop(c) { this._undetail(c); if (!c.mesh) return; this.group.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
   _build(c) {
     const [i, j] = c.key.split('_').map(Number), ox = i * CELL, oz = j * CELL; let n = 0; for (const b of c.list) n += b.p.length + 2;
     const pos = new Float32Array(n * 3), along = new Float32Array(n), dat = new Uint8Array(n * 4), idx = []; let v = 0;
@@ -113,6 +161,7 @@ export class MumbaiCity {
   }
   _materials(groundProps) {
     const noise = 'float hs(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}\n';
+    this.detailMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
     const B = this.buildingMat = new THREE.MeshLambertMaterial({ flatShading: true });
     B.onBeforeCompile = s => {
       s.vertexShader = 'attribute vec4 bd; attribute float bu; varying highp float vU; varying vec4 vD; varying highp vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=bd; vU=bu; vW=(modelMatrix*vec4(position,1.)).xyz;');

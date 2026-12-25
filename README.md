@@ -39,6 +39,17 @@ city.update(player.x, player.z, performance.now() / 1000);
 const hit = city.collide(player.x, player.z, 0.85, player.y);   // null, or {x, z, building} pushed clear of the wall
 ```
 
+Ground cover, trees, footpaths, lamps, stalls, railways and pylons are a third module:
+
+```js
+import { MumbaiScenery } from './js/mumbai-scenery.js';
+const scenery = new MumbaiScenery(roads, city, { near: 420, far: 1000 });   // 240 and 600 suit phones
+scene.add(scenery.group);
+scenery.update(player.x, player.z);        // spends about 4 ms per call at most while building
+scenery.landAt(x, z);                      // 'tree', 'built', 'park', 'mangrove', ...
+scenery.hasPath(edge);                     // true if the road has a footpath, 1.8 m wide on each side, outside edge.width
+```
+
 | Call | What it gives |
 |---|---|
 | `nearest(x, z, y, {range, filter})` | closest road, its height and heading. Pass `y` to tell a flyover from the road below |
@@ -57,6 +68,8 @@ Units are metres: x = east, y = up, z = south. Origin (0, 0) is 19.05 N, 72.95 E
 - `data/graph.bin`: whole-region graph, little-endian, in this order: node x,y,z in cm (int32), edge from,to (int32), length m (float32), flags (uint16), speed km/h (uint8), class (uint8), turn rules as from edge, via node, to edge, 1 = only / 0 = banned (int32)
 - `data/buildings/X_Z.bin.gz`: buildings of one 2 x 2 km tile (outline, height, type, name). The byte layout is at the top of `pipeline/6_buildings.py`
 - `data/water/X_Z.json`: three lists of polygons per 4 km tile: water, wetland (mostly mangrove), sand. Coordinates are x, z in 0.1 m from the tile corner; the first ring is the outline, the rest are holes
+- `data/land/X_Z.bin.gz`: 400 x 400 bytes per 4 km tile, one land class per 10 m square (names in `manifest.scenery.land`)
+- `data/objects/X_Z.json`: railway and metro tracks with heights, platforms, walls, bus stops, single trees, pylons and power lines. Layout at the top of `pipeline/8_scenery.py`
 - `data/overview.json`, `water.json`, `places.json`: main roads for a map screen, sea and lakes, place names
 
 Edge record: `id, fromNode, toNode, class, flags, lanesForward, lanesBackward, width_dm, speed_kmh, layer, nameIndex, refIndex, osmWayId, xz_cm_delta, y_cm_delta?`. Coordinates are deltas in cm from the tile's corner; heights are deltas in cm and are left out for roads at ground level.
@@ -73,6 +86,7 @@ Flags (add together): oneway 1, bridge 2, tunnel 4, link 8, roundabout 16, priva
 - **Buildings:** outlines are mapped by OpenStreetMap contributors where available and traced from satellite images by Google and Microsoft elsewhere. Outlines that overlapped a road were trimmed back.
 - **Building heights:** about 24,800 come from the map (height or floor count). About 1.31 million are Google satellite estimates for 2023, good for the general skyline but often several metres off for one building, and tall towers can come out too low. The remaining 458,000 had no reading and use a typical height for their size. Wall colours, windows and shopfronts are invented.
 - **Water:** sea, lakes, creeks and wide rivers are mapped shapes. Narrow streams and drains are mapped as lines, so their widths are typical values. The water surface is flat at y = 0.
+- **Scenery:** tree cover, grass, fields and mangroves follow ESA's 10 m satellite map of 2021. Railways, metro viaducts, walls, bus stops and pylons are mapped. The exact spot of most trees, and all lamps, stalls, footpaths, shop signs, awnings, balconies, roof tanks and clutter are invented to fill the streets.
 
 ## Rebuild
 
@@ -85,6 +99,8 @@ Flags (add together): oneway 1, bridge 2, tunnel 4, link 8, roundabout 16, priva
     python pipeline/5_water.py mumbai.osm.pbf data
     python pipeline/6_buildings.py buildings.parquet heights.npy data
     python pipeline/7_check_buildings.py data
+    python pipeline/8_scenery.py mumbai.osm.pbf ESA_WorldCover_10m_2021_v200_N18E072_Map.tif data
+    python pipeline/9_pack_web.py data webdata        # only for hosts that limit the number of files
 
 `mumbai.osm.pbf` is any OpenStreetMap extract that covers the region (it is not in the repo). The two JSON files are the height index, from
 https://storage.googleapis.com/open-buildings-temporal-data/v1/manifests/ . Step 2 clears `data/`, so run the steps in order.
@@ -93,4 +109,5 @@ https://storage.googleapis.com/open-buildings-temporal-data/v1/manifests/ . Step
 
 Map data © OpenStreetMap contributors, Open Database License 1.0. Building footprints: Overture Maps Foundation, including Google Open Buildings and Microsoft ML Buildings (ODbL). Building heights: Google Open Buildings 2.5D Temporal (ODbL), Sirko et al. 2023, arXiv:2310.11622. Your game must show "© OpenStreetMap contributors" with a link to
 https://www.openstreetmap.org/copyright, and if you publish a changed version of this database you must share it under the same licence.
+Land cover: © ESA WorldCover project / contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0).
 Three.js is MIT licensed (`vendor/LICENSE`).

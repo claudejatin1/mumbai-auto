@@ -44,12 +44,13 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 <div class="pad" id="pl"><button data-k="left">Left</button><button data-k="right">Right</button></div>
 <div class="pad" id="pr"><button data-k="down">Brake</button><button data-k="up">Go</button></div>
 <section id="map"><canvas id="mc"></canvas><div id="bar"><input id="find" type="search" placeholder="Go to a place, such as Bandra" aria-label="Go to a place" autocomplete="off"><button id="close">Close</button></div><div id="list"></div><div id="hint">Tap the map to set a destination. Drag to move, pinch or scroll to zoom.</div></section>
-<div id="osm"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, Overture Maps, Google, Microsoft</div>
+<div id="osm"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, Overture Maps, Google, Microsoft, ESA</div>
 <div id="load"><h1>Mumbai roads</h1><p id="lt">Loading the road network</p></div>
 <script type="module">
 import * as THREE from 'three';
 import { MumbaiRoads, FLAG } from './js/mumbai-roads.js';
 import { MumbaiCity } from './js/mumbai-city.js';
+import { MumbaiScenery } from './js/mumbai-scenery.js';
 const $ = i => document.getElementById(i), fail = e => { $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; console.error(e); };
 try {
 const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
@@ -64,7 +65,8 @@ scene.add(new THREE.HemisphereLight(0xffeed2, 0x8a7a5a, 2.1)); const sun = new T
 const tx = document.createElement('canvas'); tx.width = tx.height = 128; { const c = tx.getContext('2d'); c.fillStyle = '#a8935f'; c.fillRect(0, 0, 128, 128); for (let i = 0; i < 700; i++) { c.fillStyle = ['#9c8854', '#b39d68', '#8f8a4e', '#a48d5c'][i % 4]; c.fillRect(Math.random() * 128, Math.random() * 128, 5, 5); } }
 const gt = new THREE.CanvasTexture(tx); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(225, 225); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 4;
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, ...roads.groundMaterialProps })); ground.renderOrder = -20; scene.add(ground);
-const phone = matchMedia('(pointer:coarse)').matches, city = new MumbaiCity(roads, { radius: phone ? 900 : 1300 }); scene.add(city.group);
+const phone = matchMedia('(pointer:coarse)').matches, city = new MumbaiCity(roads, { radius: phone ? 900 : 1300, detailRadius: phone ? 200 : 380 }); scene.add(city.group);
+const scenery = new MumbaiScenery(roads, city, phone ? { near: 240, far: 600 } : {}); scene.add(scenery.group);
 scene.add(roads.group);
 const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .09, 5).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: 0xffc814 }), 200), lamp = new THREE.InstancedMesh(new THREE.BoxGeometry(.45, 1.2, .45).translate(0, 5, 0), new THREE.MeshLambertMaterial({ color: 0x15140f }), 200);
 pole.frustumCulled = lamp.frustumCulled = false; pole.count = lamp.count = 0; scene.add(pole, lamp);
@@ -92,7 +94,7 @@ const sh = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2
 const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route: null, ri: 0, dest: null }, keys = {};
 window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h }));
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function settle(x, z) { const end = performance.now() + 45000; while (performance.now() < end) { roads.update(x, z); city.update(x, z); if (!roads.busy && !city.busy) return; const er = roads.lastError || city.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
+async function settle(x, z) { const end = performance.now() + 45000; while (performance.now() < end) { roads.update(x, z); city.update(x, z); scenery.update(x, z, 20); if (!roads.busy && !city.busy && !scenery.busy) return; const er = roads.lastError || city.lastError || scenery.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
 async function jump(x, z, name) {
   $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; S.route = null; S.dest = null; setAuto(false); await wait(30); await settle(x, z);
   const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
@@ -192,8 +194,8 @@ const size = () => { R.setSize(innerWidth, innerHeight, false); cam.aspect = inn
 
 const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8222, 18.9440); return [p.x, p.z, 'Marine Drive']; })();
 await jump(...from);
-let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 60 === 0) signals(); fr++; };
+let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
 const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, roads, city, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+window.game = { S, roads, city, scenery, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>
