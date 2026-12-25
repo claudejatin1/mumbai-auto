@@ -1,0 +1,16 @@
+{
+  "name": "Mumbai Auto",
+  "short_name": "Mumbai Auto",
+  "description": "Drive an auto rickshaw through the real streets of Mumbai.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#ffc814",
+  "theme_color": "#ffc814",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

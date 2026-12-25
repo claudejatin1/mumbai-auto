@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Mumbai road network</title>
 <meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, with 1.8 million buildings, sea, creeks and lakes, built in Three.js from open map data. Roads are busy with moving autos, taxis, buses, bikes, cars and trucks, and people walk the footpaths, wait at bus stops and play cricket. Drive a black and yellow auto rickshaw, a scooty or a motorbike, deliver food, give bike taxi rides, take ride requests on an in-game phone, pick up passengers and drop them at real places for fares, tips and missions. You can also jump to any place, tap the map to get a route, or let the autopilot drive. A taxi driving game.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="app.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#ffc814"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Mumbai Auto">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700;800&display=swap">
 <style>
 :root{--y:#ffc814;--k:#15140f;--w:#fff8e2}
@@ -23,8 +25,6 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 #acts{position:fixed;right:12px;top:150px;display:grid;gap:8px;width:128px}
 .pad{position:fixed;bottom:20px;display:flex;gap:10px}.pad button{width:68px;height:68px;padding:0;font-size:17px;opacity:.88}.pad button,#spd{box-shadow:0 0 0 2px #fff8e255}
 #pl{left:14px}#pr{right:14px}
-@media(hover:hover) and (pointer:fine){.pad{display:none}}
-@media not ((hover:hover) and (pointer:fine)){.pad{bottom:46px}#spd{bottom:124px}#hint{bottom:46px}}
 @media(max-height:460px){#acts{top:12px;right:152px}#sign{max-width:calc(100vw - 304px)}}
 #map{position:fixed;inset:0;z-index:2;background:#1d1c17;display:none}#map.on{display:block}
 #mc{position:absolute;inset:0;width:100%;height:100%}
@@ -58,6 +58,7 @@ import { MumbaiRides } from './js/mumbai-rides.js';
 import { RouteGuide } from './js/mumbai-guide.js';
 import { RidePhone } from './js/mumbai-phone.js';
 import { PLAYER_VEHICLES, createVehicle } from './js/mumbai-vehicles.js';
+import { MobilePlay, SmoothFrames } from './js/mumbai-mobile.js';
 const $ = i => document.getElementById(i), fail = e => { $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; console.error(e); };
 try {
 const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
@@ -65,7 +66,7 @@ const J = f => fetch('data/' + f).then(r => { if (!r.ok) throw new Error(f + ' '
 const [places, overview, water] = await Promise.all([J('places.json'), J('overview.json'), J('water.json')]);
 
 // ---- scene
-const R = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, stencil: true }); R.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const R = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, stencil: true }); const SHARP = matchMedia('(pointer:coarse)').matches ? 1.5 : 1.75; R.setPixelRatio(Math.min(devicePixelRatio, SHARP));
 const scene = new THREE.Scene(), HAZE = 0xe9c79c; scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 350, matchMedia('(pointer:coarse)').matches ? 1050 : 1500);
 const cam = new THREE.PerspectiveCamera(62, 1, 0.8, 4000);
 scene.add(new THREE.HemisphereLight(0xffeed2, 0x8a7a5a, 2.1)); const sun = new THREE.DirectionalLight(0xffd9a0, 2.2); sun.position.set(-.6, .8, .35); scene.add(sun);
@@ -136,7 +137,7 @@ function use(id) {                                                              
 }
 const VIEWS = [['Behind', 7.5, 3.4, 6], ['Driver'], ['High', 22, 13, 8], ['Above', 60, 85, 5]], DRIVER = 1;   // name, metres back, metres up, metres ahead to look at
 function view(i) { S.cam = i; const inside = i === DRIVER; for (const o of car.outside) o.visible = !inside; car.cockpit.group.visible = inside; car.cockpit.reset(); camPos = null; $('cam').textContent = 'View: ' + VIEWS[i][0]; $('gl').style.cursor = inside ? 'grab' : ''; lens(); }
-function lens() { const inside = S.cam === DRIVER; cam.aspect = innerWidth / innerHeight; cam.near = inside ? .2 : .8; cam.fov = inside ? THREE.MathUtils.clamp(88 - 16 * cam.aspect, 62, 80) : 62; cam.updateProjectionMatrix(); }
+function lens() { const inside = S.cam === DRIVER; cam.aspect = ($('gl').clientWidth || innerWidth) / ($('gl').clientHeight || innerHeight); cam.near = inside ? .2 : .8; cam.fov = inside ? THREE.MathUtils.clamp(88 - 16 * cam.aspect, 62, 80) : 62; cam.updateProjectionMatrix(); }
 function step(dt) {
   let steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0), gas = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
   if (S.auto) [steer, gas] = pilot(dt);
@@ -206,7 +207,10 @@ mc.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.clie
 $('mini').onclick = () => open(true); $('close').onclick = () => open(false);
 $('find').oninput = () => { const q = $('find').value.trim().toLowerCase(), L = $('list'); L.textContent = ''; if (!q) return; const hit = places.filter(p => p[0].toLowerCase().includes(q)).sort((a, b) => b[0].toLowerCase().startsWith(q) - a[0].toLowerCase().startsWith(q)).slice(0, 8); for (const p of hit) { const b = document.createElement('button'), s = document.createElement('small'); b.textContent = p[0]; s.textContent = p[1]; b.append(s); b.onclick = () => { if (rides.active) { $('list').textContent = ''; $('hint').textContent = 'You are on a ride. Finish it or cancel it on the phone before you jump.'; return; } open(false); jump(p[2], p[3], p[0]).catch(fail); }; L.append(b); } };
 $('auto').onclick = async () => { S.resume = false; if (S.auto) return setAuto(false); if (rides.active) { if (S.route) { S.ri = guide.index; setAuto(true); } else S.resume = true; return; } if (!S.route) { open(true); $('hint').textContent = 'Tap a destination first, then turn on autopilot.'; return; } if (S.ri || S.dest) await plan(S.dest.x, S.dest.z); setAuto(true); };
-$('trf').onclick = () => { const k = Object.keys(BUSY), n = k[(k.findIndex(q => BUSY[q] === traffic.count) + 1) % k.length]; traffic.setCount(BUSY[n]); $('trf').textContent = 'Traffic: ' + n; };
+let busy = 'Busy', share = 1; const crowd = () => traffic.setCount(Math.round(BUSY[busy] * share));
+$('trf').onclick = () => { const k = Object.keys(BUSY); busy = k[(k.indexOf(busy) + 1) % k.length]; crowd(); $('trf').textContent = 'Traffic: ' + busy; };
+const LIGHTER = [[1.15, .75, 900, 600, 1050], [.95, .5, 700, 450, 800], [.75, .35, 500, 350, 600]];   // for phones that cannot keep up: sharpness, share of the traffic, how far buildings, trees and the view go
+const smooth = new SmoothFrames(phone ? LIGHTER.length : 0, n => { const [p, t, b, s, f] = LIGHTER[n - 1]; R.setPixelRatio(Math.min(devicePixelRatio, p)); size(); share = t; crowd(); people.setCount(Math.round(120 * t)); city.radius = b; scenery.far = s; scenery.near = Math.min(scenery.near, s / 2); scene.fog.far = f; });
 $('ride').onclick = () => mobile?.open('garage');
 $('cam').onclick = () => view((S.cam + 1) % VIEWS.length);
 { const gl = $('gl'); let id = null, x = 0, y = 0;                                   // drag to look around in the driver's view
@@ -217,15 +221,15 @@ $('cam').onclick = () => view((S.cam + 1) % VIEWS.length);
 const KEY = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape') open(false); if (e.repeat) return; if (KEY[e.code]) { if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') { keys[KEY[e.code]] = 1; S.resume = false; if (S.auto) setAuto(false); } } if (e.code === 'KeyM') open(!$('map').classList.contains('on')); if (e.code === 'KeyC') $('cam').click(); if (e.code === 'KeyV') $('ride').click(); });
 addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
-document.querySelectorAll('.pad button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys[k] = 1; S.resume = false; if (S.auto) setAuto(false); }; b.onpointerup = b.onpointercancel = () => keys[k] = 0; b.oncontextmenu = e => e.preventDefault(); });
-const size = () => { R.setSize(innerWidth, innerHeight, false); lens(); if ($('map').classList.contains('on')) drawMap(); }; addEventListener('resize', size); size();
+const play = new MobilePlay(keys, () => { S.resume = false; if (S.auto) setAuto(false); });
+const size = () => { const w = $('gl').clientWidth || innerWidth, h = $('gl').clientHeight || innerHeight; R.setSize(w, h, false); lens(); if ($('map').classList.contains('on')) drawMap(); }; new ResizeObserver(size).observe($('gl')); size();
 
 const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8238, 18.9350); return [p.x, p.z, 'Marine Drive']; })();
 let saved = null; try { saved = localStorage.getItem('mumbai-vehicle'); } catch { /* no saved choice */ } use(hot?.car) || use(saved) || use('auto');
 await jump(...from); if (hot?.job) rides.restore(hot.job); mobile = new RidePhone(rides, guide, { vehicles: PLAYER_VEHICLES, use });
 const redirect = () => { if (S.auto) return; (rides.active ? rides.reroute() : S.dest ? plan(S.dest.x, S.dest.z) : Promise.resolve()).catch(console.error); };
 let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); people.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
-const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!jumping && !$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, use, get car() { return car; }, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+const loop = t => { const ms = t - t0, dt = Math.min(.05, ms / 1000); t0 = t; if (!jumping && !$('map').classList.contains('on')) { smooth.add(ms); frame(dt); R.render(scene, cam); } else smooth.skip(); if (!window.__stop) requestAnimationFrame(loop); };
+window.game = { S, play, smooth, rides, guide, mobile, roads, city, scenery, traffic, people, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, use, get car() { return car; }, view, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>
