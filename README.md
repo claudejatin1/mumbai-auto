@@ -119,6 +119,10 @@ car.carry(true);                                   // show the food box
 
 On the two-wheelers the requests are bike taxi rides and food orders; either can be switched off on the phone (`rides.setDuty('food', false)`). Food is collected at a real restaurant, cafe or bakery from the map and taken to a nearby street or place. Bike taxi fares follow the Maharashtra fare set in September 2025 (₹15 for the first 1.5 km, then ₹10.27 per km, `BIKE_FARE`). Delivery pay (`DELIVERY`), dishes, customers and speeds are invented.
 
+### YouTube on the phone
+
+The YouTube button on the in-game phone opens `js/mumbai-youtube.js`: live channels, new songs (`CHANNELS` at the top of the file) and a box for any YouTube link. The video plays on the phone under the directions while you drive, in YouTube's own embedded player, so ads, age limits and blocked videos work as on YouTube. There is no search inside the game, because that needs a YouTube API key. YouTube requires the player to be at least 200 by 200 pixels with nothing on top of it, so the video pauses while the full map is open.
+
 ### First person view
 
 The View button (or C) goes through Behind, Driver, High and Above. In the driver's view, drag to look around; the head turns back to the road while driving.
