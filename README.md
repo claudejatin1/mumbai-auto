@@ -69,8 +69,9 @@ Ride missions are three small modules: `mumbai-rides.js` holds the rules, passen
 ```js
 const guide = new RouteGuide(roads); scene.add(guide.group);
 const rides = await MumbaiRides.load(roads, { city, areas: places, go: (route, spot) => guide.set(route, route?.goal) });
-scene.add(rides.group); auto.add(rides.seat);      // seat is where the passenger sits in your vehicle
-const phone = new RidePhone(rides, guide);
+const car = createVehicle('auto'); car.seat.add(rides.seat); rides.setVehicle(car);      // from js/mumbai-vehicles.js, see below
+scene.add(rides.group, car.group);
+const phone = new RidePhone(rides, guide, { vehicles: PLAYER_VEHICLES, use: id => { /* swap the vehicle */ } });
 // every frame, hit = the player bumped into something:
 rides.update(dt, player, hit);
 if (guide.update(dt, player)) rides.reroute();     // true when the player left the route
@@ -78,7 +79,7 @@ phone.tick();                                      // a few times a second
 rides.on((event, rides) => { /* offer, accept, board, ride, bump, paid, goal, cancel, phase */ });
 ```
 
-A request comes in, the player accepts it, stops at the yellow ring, waits for the passenger to get in, drives to the orange ring and is paid. Fares follow Mumbai's metered auto fare since 1 September 2026 (₹27 for the first 1.5 km, then ₹18.22 per km, `FARE`). Tips, stars, timed jobs (`JOBS`) and the ten missions (`GOALS`) are invented. Money, ratings and missions are kept in the browser's localStorage. Passengers' names and lines are invented; the places are real.
+A request comes in, the player accepts it, stops at the yellow ring, waits for the passenger to get in, drives to the orange ring and is paid. Fares follow Mumbai's metered auto fare since 1 September 2026 (₹27 for the first 1.5 km, then ₹18.22 per km, `FARE`). Tips, stars, timed jobs (`JOBS`, `FOOD_JOBS`) and the missions (`GOALS`) are invented. Money, ratings and missions are kept in the browser's localStorage. Passengers' names and lines are invented; the places are real.
 
 | Call | What it gives |
 |---|---|
@@ -89,6 +90,20 @@ A request comes in, the player accepts it, stops at the yellow ring, waits for t
 | `pointsNear(x, z, r)` | traffic signals, toll booths, speed bumps, crossings |
 | `await reach({edge, s, dir}, metres)` | every road that can be reached within a driving distance |
 | `await route({edge, s}, {edge, s})` | fastest route over the whole region, obeying one-ways and turn bans |
+
+### Vehicles, food delivery and bike taxi
+
+The player can drive an auto rickshaw, a scooty or a motorbike (`PLAYER_VEHICLES` in `js/mumbai-vehicles.js`). Pick one on the phone, with the vehicle button or with V; not in the middle of a job.
+
+```js
+import { PLAYER_VEHICLES, createVehicle } from './js/mumbai-vehicles.js';
+const car = createVehicle('scooty');               // 'auto', 'scooty' or 'bike'
+car.spec.top; car.spec.pull; car.spec.lean;        // how it handles
+car.update(dt, steer, speed);                      // wheels and handlebar
+car.carry(true);                                   // show the food box
+```
+
+On the two-wheelers the requests are bike taxi rides and food orders; either can be switched off on the phone (`rides.setDuty('food', false)`). Food is collected at a real restaurant, cafe or bakery from the map and taken to a nearby street or place. Bike taxi fares follow the Maharashtra fare set in September 2025 (₹15 for the first 1.5 km, then ₹10.27 per km, `BIKE_FARE`). Delivery pay (`DELIVERY`), dishes, customers and speeds are invented.
 
 ### First person view
 
@@ -101,7 +116,7 @@ cockpit.update(dt, steer, speed);                                               
 cockpit.place(camera, vehicle);                                                 // camera to the driver's eyes; use a near plane of about 0.2
 ```
 
-The eye position (`eye`), the head and all cabin parts are in that one file.
+`RiderView` in the same file is the view from a two-wheeler. The eye position (`eye`), the head, the cabin parts and the rider's arms are in that one file.
 
 ## Data
 
@@ -115,6 +130,7 @@ Units are metres: x = east, y = up, z = south. Origin (0, 0) is 19.05 N, 72.95 E
 - `data/land/X_Z.bin.gz`: 400 x 400 bytes per 4 km tile, one land class per 10 m square (names in `manifest.scenery.land`)
 - `data/objects/X_Z.json`: railway and metro tracks with heights, platforms, walls, bus stops, single trees, pylons and power lines. Layout at the top of `pipeline/8_scenery.py`
 - `data/ride-places.json`: 3,040 stations, hospitals, malls, colleges, parks and other named places, each with the road and the spot where an auto stops. Layout at the top of `pipeline/10_ride_places.py`
+- `data/food-places.json`: 2,494 restaurants, cafes, bakeries and other food places in the same layout
 - `data/overview.json`, `water.json`, `places.json`: main roads for a map screen, sea and lakes, place names
 
 Edge record: `id, fromNode, toNode, class, flags, lanesForward, lanesBackward, width_dm, speed_kmh, layer, nameIndex, refIndex, osmWayId, xz_cm_delta, y_cm_delta?`. Coordinates are deltas in cm from the tile's corner; heights are deltas in cm and are left out for roads at ground level.

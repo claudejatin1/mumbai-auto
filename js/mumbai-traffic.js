@@ -35,6 +35,8 @@ export class MumbaiTraffic {
   }
   /** Change how many vehicles are on the road. 0 clears it. */
   setCount(n) { this.count = Math.min(n, this.max); if (this.cars.length > this.count) { for (const c of this.cars.slice(this.count)) c.dying = true; } }
+  /** Size of the player's vehicle in metres: {l, w, h}. */
+  setPlayer(size) { Object.assign(this.me, size); }
   /** Call after teleporting: traffic is laid out again around the new place. */
   reset() { this.cars.length = 0; this.signals.clear(); this.stops.clear(); this.scan = 0; this.fresh = true; }
 
