@@ -127,6 +127,18 @@ The YouTube button on the in-game phone opens `js/mumbai-youtube.js`: live chann
 
 Shift, E or the Nitro button gives the auto rickshaw a boost to about 120 km/h (`js/mumbai-nitro.js`). One press burns until the tank is empty, after 4 seconds. Braking, hitting something or a second press stops it. The tank refills in 14 seconds and needs a quarter to start again. Starting a boost turns the autopilot off. To give another vehicle nitro, add `nitro: { top, pull }` to its entry in `PLAYER_VEHICLES`; flames also need `exhaustFlames` on its model.
 
+### Full map
+
+`mumbai-map.js` fills in the full map as the player zooms in: all streets, water, parks and railways first, then buildings, road names, stations and other places, and close up building names and food places. It reads the same tiles as the 3D world, only for the part in view, and paints them once into pictures so dragging stays smooth.
+
+```js
+import { MapDetail } from './js/mumbai-map.js';
+const detail = new MapDetail(roads, city, { places, spots: rides.places, food: () => rides.foodPlaces(), redraw });
+detail.draw(ctx, { x, z, k }, width, height, dpr, drawPlainMap);   // k = CSS pixels per metre
+detail.labels(ctx, { x, z, k }, width, height, dpr);
+detail.rest();                                     // when the map is closed
+```
+
 ### First person view
 
 The View button (or C) goes through Behind, Driver, High and Above. In the driver's view, drag to look around; the head turns back to the road while driving.
