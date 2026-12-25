@@ -84,7 +84,7 @@ export class MumbaiTraffic {
       const w = Math.min(e.length, 2 * R) * Math.max(1, e.lanesF + e.lanesB) * BUSY[e.cls]; room += w; t += w / (.15 + Math.min(1, d / R)); edges.push(e); sum.push(t);
     }
     this.table = { edges, sum, room: room / 11 };
-    for (const [k, s] of this.signals) if (Math.hypot(s.x - x, s.z - z) > R + 250) this.signals.delete(k);
+    for (const [k, s] of this.signals) if (this.roads.edges.get(s.edge.id) !== s.edge || Math.hypot(s.x - x, s.z - z) > R + 250) this.signals.delete(k);   // also when its road was unloaded, as happens while jumping to another place
     for (const p of this.roads.pointsNear(x, z, R + 100)) {
       if (p.kind !== 'traffic_signals') continue; const k = p.x + '_' + p.z, e = this.roads.edges.get(p.edge); if (this.signals.has(k) || !e) continue;
       const n = this.roads.nearest(p.x, p.z, p.y, { range: 6, filter: q => q === e }); if (!n) continue;
