@@ -1,6 +1,7 @@
 // Buildings and water for the Mumbai map, streamed around the player. Works beside MumbaiRoads and uses the same coordinates.
 import * as THREE from 'three';
 import { Geo } from './mumbai-scenery.js';
+import { NIGHT } from './mumbai-daylight.js';
 
 const CELL = 500;
 
@@ -167,10 +168,15 @@ export class MumbaiCity {
   _materials(groundProps) {
     const noise = 'float hs(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}\n';
     this.detailMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+    this.detailMat.onBeforeCompile = s => {                                  // shop signs are lit from the evening on
+      s.uniforms.shops = NIGHT.shops; s.vertexShader = 'varying highp vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = 'uniform float shops; varying highp vec3 vW;\n' + noise + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vColor.rgb*.75*step(2.4,vW.y)*step(vW.y,3.42)*step(hs(floor(vW.xz/7.)),shops);');
+    }; this.detailMat.customProgramCacheKey = () => 'mumbai-detail';
     const B = this.buildingMat = new THREE.MeshLambertMaterial({ flatShading: true });
     B.onBeforeCompile = s => {
+      for (const n of ['windows', 'shops', 'lamps']) s.uniforms[n] = NIGHT[n];
       s.vertexShader = 'attribute vec4 bd; attribute float bu; varying highp float vU; varying vec4 vD; varying highp vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=bd; vU=bu; vW=(modelMatrix*vec4(position,1.)).xyz;');
-      s.fragmentShader = 'varying highp float vU; varying vec4 vD; varying highp vec3 vW;\n' + noise + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      s.fragmentShader = 'uniform float windows,shops,lamps; vec3 lit=vec3(0.); varying highp float vU; varying vec4 vD; varying highp vec3 vW;\n' + noise + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=lit;').replace('#include <color_fragment>', `#include <color_fragment>
         { float ty=floor(vD.x+.5), small=step(15.5,ty); ty-=16.*small; float sd=floor(vD.y+.5)/251., H=vD.z, y=vW.y-vD.w; vec3 N=normalize(cross(dFdx(vW),dFdy(vW))); vec3 col; float r2=fract(sd*17.3), r3=fract(sd*41.7);
           if(abs(N.y)>.5){                                            // roofs: tin and blue tarpaulin on small huts, stained concrete elsewhere
             col = small>.5 ? (r2<.3?vec3(.10,.27,.47):r2<.6?vec3(.33,.20,.14):r2<.8?vec3(.40,.39,.37):vec3(.27,.28,.29)) : ty==4.?mix(vec3(.38,.42,.45),vec3(.30,.40,.42),r2):ty==1.&&r2<.45?vec3(.42,.19,.12):mix(vec3(.42,.40,.36),vec3(.30,.29,.27),r2);
@@ -187,10 +193,13 @@ export class MumbaiCity {
               vec3 gl=mix(vec3(.06,.08,.10),vec3(.30,.33,.33),hs(c*1.7+sd*13.)*.6);
               if(c.y<.5 && ty!=1. && ty!=6. && small<.5){ float sh=step(.08,f.x)*step(f.x,.92)*step(f.y,.78); gl=mix(vec3(.13,.12,.11),vec3(.30,.20,.12),hs(c+sd*7.)); win=sh; }
               col=mix(col,gl,win*fade+(1.-fade)*.22);
+              if(windows+shops>0.){                                   // lights inside: each window has its own hour, homes glow warm, offices and some tube lights white
+                bool shop=c.y<.5&&ty!=1.&&ty!=6.&&small<.5; float on=shop?shops:windows, h1=hs(c*3.1+sd*57.), h2=hs(c*5.3+sd*23.); vec3 lc=mix(vec3(1.,.66,.32),ty==3.?vec3(.80,.92,1.):vec3(.86,.95,.92),step(ty==3.?.2:.66,h2));
+                lit=lc*mix(on*.13,win*step(h1+.001,on)*(shop?.62:.22+.42*fract(h2*7.))*(shop?1.:.75+.25*ns(vec2(u*3.,y*3.))),fade); }
               col=mix(col,col*1.18,(1.-smoothstep(.0,.05+aa.y,f.y))*fade*step(.5,c.y)*(1.-small));   // floor bands
             }
           }
-          diffuseColor.rgb=col*1.25; }`);
+          diffuseColor.rgb=col*1.25; if(abs(N.y)<.5) lit+=col*vec3(1.,.68,.38)*lamps*.3*exp(-max(y,0.)*.16); }`);
     };
     B.customProgramCacheKey = () => 'mumbai-building';
     const flat = (color, code) => { const m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, ...groundProps }); m.onBeforeCompile = s => {
@@ -198,13 +207,13 @@ export class MumbaiCity {
       s.fragmentShader = 'varying highp vec3 vW;\n' + noise + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + code); }; m.customProgramCacheKey = () => code; return m; };
     this.wetMat = flat(0x7d8a4c, 'float q=ns(vW.xz*.22)*.6+ns(vW.xz*.05)*.6; diffuseColor.rgb*=.55+.7*q;'); this.sandMat = flat(0xcdb27c, 'diffuseColor.rgb*=.88+.2*ns(vW.xz*.3);');
     this.waterMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: true, ...groundProps,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, sky: { value: new THREE.Color(0xe9c79c) }, deep: { value: new THREE.Color(0x24544f) }, sun: { value: new THREE.Vector3(-.6, .8, .35).normalize() } }]),
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, sky: { value: new THREE.Color(0xe9c79c) }, deep: { value: new THREE.Color(0x24544f) }, sun: { value: new THREE.Vector3(-.6, .8, .35).normalize() }, glint: { value: new THREE.Color(.8, .68, .48) } }]),
       vertexShader: '#include <fog_pars_vertex>\nvarying highp vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
-      fragmentShader: 'uniform float t; uniform vec3 sky,deep,sun; varying highp vec3 vW;\n#include <fog_pars_fragment>\n' + noise + `
+      fragmentShader: 'uniform float t; uniform vec3 sky,deep,sun,glint; varying highp vec3 vW;\n#include <fog_pars_fragment>\n' + noise + `
         float hh(vec2 p){ return ns(p*.16+vec2(t*.22,t*.13))*1.1+ns(p*.47-vec2(t*.33,-t*.21))*.45; }
         void main(){ vec3 V=normalize(cameraPosition-vW); float d=length(cameraPosition-vW), k=1./(1.+d*.012), e=.35; float a=hh(vW.xz), b=hh(vW.xz+vec2(e,0.)), c=hh(vW.xz+vec2(0.,e));
           vec3 N=normalize(vec3((a-b)/e*.55*k,1.,(a-c)/e*.55*k)); float fr=.05+.8*pow(1.-max(dot(N,V),0.),4.);
-          vec3 col=mix(deep*(.8+.35*ns(vW.xz*.012)),sky,fr); col+=vec3(1.,.85,.6)*pow(max(dot(reflect(-V,N),sun),0.),90.)*.8;
+          vec3 col=mix(deep*(.8+.35*ns(vW.xz*.012)),sky,fr); col+=glint*pow(max(dot(reflect(-V,N),sun),0.),90.);
           gl_FragColor=vec4(col,1.);\n#include <colorspace_fragment>\n#include <fog_fragment>\n}` });
   }
 }

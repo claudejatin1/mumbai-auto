@@ -2,6 +2,7 @@
 // Tree cover, railways, walls, bus stops and pylons are where the map data puts them; lamps, stalls and exact tree spots are invented.
 import * as THREE from 'three';
 import { FLAG } from './mumbai-roads.js';
+import { NIGHT, glowPoints, groundLight } from './mumbai-daylight.js';
 
 const CELL = 250, G = 2.5, GN = CELL / G;
 const rnd = (a, b, c = 0) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -18,6 +19,7 @@ export class MumbaiScenery {
   }
   /** Call every frame (or a few times a second) with the player position. ms is the time it may spend building. */
   update(x, z, ms = 4) {
+    this.poolMat.visible = this.glowMat.visible = NIGHT.lamps.value > 0;
     const T = this.m.tileSize, t0 = performance.now(), far = (i, j, s) => Math.hypot(Math.max(i * s - x, 0, x - (i + 1) * s), Math.max(j * s - z, 0, z - (j + 1) * s)); let wait = false;
     const RT = this.far + 700;
     for (let i = Math.floor((x - RT) / T); i <= Math.floor((x + RT) / T); i++) for (let j = Math.floor((z - RT) / T); j <= Math.floor((z + RT) / T); j++) {
@@ -135,6 +137,7 @@ export class MumbaiScenery {
       }
     }
     if (fp.n) this._add(new THREE.Mesh(fp.build(), this.pathMat), c.base, X, Z, -5);
+    this._lamps(c, X, Z);
     this._plants(c, c.base, [this.geo.farBroad, this.geo.farPalm, this.geo.farBush]); return c;
   }
   /** True where a road has a footpath: ground-level town roads. The strip is 1.8 m wide, outside edge.width. */
@@ -148,20 +151,30 @@ export class MumbaiScenery {
     });
   }
 
+  /** Where the street lamps stand, and their light at night. The light is drawn as far as the footpaths, the lamps themselves only close up. */
+  _lamps(c, X, Z) {
+    c.lamps = []; c.cable = []; const at = (x, z) => x >= 0 && z >= 0 && x < CELL && z < CELL ? c.g[Math.floor(z / G) * GN + Math.floor(x / G)] : 255, glow = [], tint = [], seed = [], pool = [], uv = [], ps = [], idx = [];
+    for (const e of c.es) {
+      if (e.flags & FLAG.tunnel || e.cls > 5) continue; const hw = e.width / 2; if (!(e.cls < 2 || e.flags & FLAG.bridge || this.hasPath(e) || this._land(e.x[0], e.z[0]) === L.built)) continue;
+      let prev = null;                                                      // cables hang between the lamps of ordinary streets
+      for (let s = 14, n = 0; s < e.length - 6; s += 32, n++) {
+        const side = e.flags & FLAG.oneway ? 1 : n % 2 ? -1 : 1, p = this.roads.pointAt(e, s, side * (hw + (e.y[0] > 1 ? .1 : .6))), x = p.x - X, z = p.z - Z, k = at(x, z); if (k & 4 || k === 255) { prev = null; continue; }
+        const a = Math.atan2(-p.dirZ * side, p.dirX * side), r = rnd(e.id, n, 3), white = rnd(e.id, 5) < .4; c.lamps.push([x, p.y - .1, z, a]); if (prev && e.cls > 2 && side === prev[3]) c.cable.push(prev[0], prev[1], prev[2], x, p.y + 6.2, z); prev = [x, p.y + 6.2, z, side];
+        if (p.y < -.5) continue; const ox = Math.sin(a), oz = Math.cos(a), hx = x + ox * 1.6, hz = z + oz * 1.6, b = seed.length, m = ps.length, q = this.roads.pointAt(e, Math.min(e.length, s + 8)), q0 = this.roads.pointAt(e, Math.max(0, s - 8)), rise = (q.y - q0.y) / 16; glow.push(hx, p.y + 7.6, hz); tint.push(...(white ? [.92, .95, 1] : [1, .74, .4])); seed.push(r);
+        for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { pool.push(hx + p.dirX * 13 * i + ox * (9 * j + 1.5), p.y + .1 + rise * 13 * i, hz + p.dirZ * 13 * i + oz * (9 * j + 1.5)); uv.push(i, j); ps.push(r); } idx.push(m, m + 1, m + 2, m + 1, m + 3, m + 2);
+      }
+    }
+    if (!seed.length) return; const geo = o => { const g = new THREE.BufferGeometry(); for (const n in o) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(o[n][0]), o[n][1])); return g; };
+    const P = geo({ position: [pool, 3], uv: [uv, 2], seed: [ps, 1] }); P.setIndex(idx); this._add(new THREE.Mesh(P, this.poolMat), c.base, X, Z, -1); this._add(new THREE.Points(geo({ position: [glow, 3], tint: [tint, 3], seed: [seed, 1] }), this.glowMat), c.base, X, Z, 1);
+  }
+
   // ---------------------------------------------------------------- close up: full trees, lamps, stalls, bus shelters
   _detail(c) {
-    const X = c.i * CELL, Z = c.j * CELL, list = c.detail = [], items = { lamp: [], stall: [], kiosk: [], cart: [], shelter: [], junk: [] }, cable = []; for (const o of c.base) if (o.userData.plant) o.visible = false;
+    const X = c.i * CELL, Z = c.j * CELL, list = c.detail = [], items = { lamp: c.lamps, stall: [], kiosk: [], cart: [], shelter: [], junk: [] }; for (const o of c.base) if (o.userData.plant) o.visible = false;
     this._plants(c, list, [this.geo.broad, this.geo.palm, this.geo.bush]);
     const at = (x, z) => x >= 0 && z >= 0 && x < CELL && z < CELL ? c.g[Math.floor(z / G) * GN + Math.floor(x / G)] : 255;
     for (const e of c.es) {
-      if (e.flags & FLAG.tunnel || e.cls > 7) continue; const hw = e.width / 2, path = this.hasPath(e), town = path || this._land(e.x[0], e.z[0]) === L.built;
-      if (e.cls <= 5 && (town || e.cls < 2 || e.flags & FLAG.bridge)) {      // lamps, with cables between them on ordinary streets
-        let prev = null;
-        for (let s = 14, n = 0; s < e.length - 6; s += 32, n++) {
-          const side = e.flags & FLAG.oneway ? 1 : n % 2 ? -1 : 1, p = this.roads.pointAt(e, s, side * (hw + (e.y[0] > 1 ? .1 : .6))), x = p.x - X, z = p.z - Z, k = at(x, z); if (k & 4 || k === 255) { prev = null; continue; }
-          items.lamp.push([x, p.y - .1, z, Math.atan2(-p.dirZ * side, p.dirX * side)]); if (prev && e.cls > 2 && side === prev[3]) cable.push(prev[0], prev[1], prev[2], x, p.y + 6.2, z); prev = [x, p.y + 6.2, z, side];
-        }
-      }
+      if (e.flags & FLAG.tunnel || e.cls > 7) continue; const hw = e.width / 2, path = this.hasPath(e);
       if (!path || e.cls < 2) continue;
       for (let s = 9, n = 0; s < e.length - 9; s += 6.5, n++) for (const side of [1, -1]) {
         const h = rnd(e.id, n, side + 5); if (h > (e.cls < 5 ? .3 : .2)) continue; const p = this.roads.pointAt(e, s, side * (hw + 1.75)), x = p.x - X, z = p.z - Z; if (at(x, z) & 13) continue;
@@ -178,7 +191,7 @@ export class MumbaiScenery {
     }
     const M = new THREE.Matrix4(), col = new THREE.Color(), TARP = [0x2d62a8, 0x2f7d5a, 0xc9472f, 0xd9a321, 0x3b8fb5, 0xb9b3a5, 0x8a3c6a];
     for (const n in items) if (items[n].length) { const I = new THREE.InstancedMesh(this.geo[n], this.tintMat, items[n].length); items[n].forEach((p, q) => { I.setMatrixAt(q, M.makeRotationY(p[3]).setPosition(p[0], p[1], p[2])); I.setColorAt(q, col.set(n === 'lamp' ? 0x8f9294 : TARP[Math.floor(p[4] * 7)])); }); this._add(I, list, X, Z); }
-    if (cable.length) this._add(lines(cable, this.wireMat), list, X, Z);
+    if (c.cable.length) this._add(lines(c.cable, this.wireMat), list, X, Z);
     c.items = items;                                                        // people gather at the stalls and shelters
   }
 
@@ -199,6 +212,7 @@ export class MumbaiScenery {
     this.railMat = world(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), 'mumbai-rail', `
       { float u=vR.x, aa=fwidth(u)+.001, d=min(abs(u-.84),abs(u+.84)); vec3 bed=mix(vec3(.25,.21,.17),vec3(.36,.33,.29),hs(floor(vW*7.)))*(.85+.2*ns(vW*.3)); if(vR.z>.5) bed=vec3(.42,.41,.39); float sl=step(fract(vR.y/.65),.38)*step(abs(u),1.35)*clamp(1.-fwidth(vR.y)*1.3,0.,1.); bed=mix(bed,vec3(.40,.38,.35),sl*.8); float r=(1.-smoothstep(.05,.05+aa,d))*clamp(.12/aa,0.,1.); diffuseColor.rgb=mix(bed,vec3(.42,.36,.31),r); }`, rl);
     this.solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }); this.tintMat = this.solidMat; this.plantMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }); this.wireMat = new THREE.LineBasicMaterial({ color: 0x2b2824, transparent: true, opacity: .55 });
+    this.poolMat = groundLight([.5, .37, .2]); this.glowMat = glowPoints(2.6);
     const g = f => { const q = new Geo(); f(q); return q.build(); }, BARK = 0x9a7f63;
     const blob = (q, x, y, z, r, sy, d, c) => { const s = new THREE.IcosahedronGeometry(r, d).attributes.position; for (let i = 0; i < s.count; i += 3) { const v = [0, 1, 2].map(k => { const a = s.getX(i + k), b = s.getY(i + k), e = s.getZ(i + k), w = .82 + .36 * rnd(a * 90 + 50, b * 90 + 50, e * 90 + 50); return [x + a * w, y + b * sy * w, z + e * w]; }); q.tri(...v, shade(c, .8 + .3 * ((v[0][1] - y) / r + 1) / 2)); } };
     const frond = (q, y, n, len, c) => { for (let i = 0; i < n; i++) { const a = i / n * 6.283 + .3, cx = Math.cos(a), cz = Math.sin(a), w = .42, m = [cx * len * .5, y + .55, cz * len * .5], e = [cx * len, y - .9 - (i % 2) * .5, cz * len]; q.tri([0, y, 0], [m[0] - cz * w, m[1] - .15, m[2] + cx * w], m, c); q.tri([0, y, 0], m, [m[0] + cz * w, m[1] - .15, m[2] - cx * w], c); q.tri([m[0] - cz * w, m[1] - .15, m[2] + cx * w], e, m, shade(c, .85)); q.tri(m, e, [m[0] + cz * w, m[1] - .15, m[2] - cx * w], shade(c, .85)); } };

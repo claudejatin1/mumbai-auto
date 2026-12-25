@@ -2,6 +2,7 @@
 // They keep left, follow each other, filter through gaps, stop at signals, give way and avoid the player.
 import * as THREE from 'three';
 import { FLAG } from './mumbai-roads.js';
+import { NIGHT, glowPoints, groundLight, beamShape } from './mumbai-daylight.js';
 
 const HASH = 25, SEE = 45, CYCLE = 52;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
@@ -255,9 +256,29 @@ export class MumbaiTraffic {
     }
     for (const n of NAMES) for (const [M, i] of [[this.mesh[n], seen[n]], [this.meshU[n], low[n]]]) { M.count = i; M.visible = i > 0; if (i) for (const a of [M.instanceMatrix, M.instanceColor, M.geometry.attributes.st]) { a.clearUpdateRanges(); a.addUpdateRange(0, i * a.itemSize); a.needsUpdate = true; } }
     this.shade.count = sh; this.shade.instanceMatrix.needsUpdate = true;
+    const lamps = this._shine(camera);
     let i = 0; const lens = this.lens, M = this._m ??= new THREE.Matrix4(); // lit signal lamps, sitting in the signal boxes the game draws
-    for (const s of this.signals.values()) { if (i >= 200) break; const l = this.light(s), o = s.edge.width / 2 + .8; lens.setMatrixAt(i, M.makeTranslation(s.x + s.dirZ * o, s.y + (l === 'red' ? 5.35 : l === 'amber' ? 5 : 4.65), s.z - s.dirX * o)); lens.setColorAt(i++, col.set(l === 'red' ? 0xff2a1a : l === 'amber' ? 0xffb000 : 0x22ff6a)); }
+    for (const s of this.signals.values()) { if (i >= 200) break; const l = this.light(s), o = s.edge.width / 2 + .8; lens.setMatrixAt(i, M.makeTranslation(s.x + s.dirZ * o, s.y + (l === 'red' ? 5.35 : l === 'amber' ? 5 : 4.65), s.z - s.dirX * o)); lens.setColorAt(i++, col.set(l === 'red' ? 0xff2a1a : l === 'amber' ? 0xffb000 : 0x22ff6a)); lamps?.(M.elements[12], M.elements[13], M.elements[14], col.r * .8, col.g * .8, col.b * .8, 0); }
+    this._shone();
     lens.count = i; if (i) { lens.instanceMatrix.needsUpdate = true; lens.instanceColor.needsUpdate = true; }
+  }
+  /** Headlight beams and the glow of head and tail lamps, after dark. Returns the function that adds a glowing point, or null by day. */
+  _shine(camera) {
+    this.lit = this.beams = 0; if (!camera || NIGHT.heads.value <= 0) return null; const G = this.glow.geometry.attributes, P = G.position.array, T = G.tint.array, Q = G.seed.array, B = this.beam.instanceMatrix.array, e = camera.position, far = this.radius * .7, on = NIGHT.heads.value;
+    const add = (x, y, z, r, g, b, seed) => { const i = this.lit++; P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z; T[i * 3] = r; T[i * 3 + 1] = g; T[i * 3 + 2] = b; Q[i] = seed; };
+    for (const c of this.cars) {
+      const k = c.fade * c.see; if (c.y < -.05 || k < .1 || c.seed * .98 + .01 > on) continue; const h = Math.hypot(c.fx, c.fy, c.fz), fx = c.fx / h, fy = c.fy / h, fz = c.fz / h, ahead = (e.x - c.x) * fx + (e.z - c.z) * fz, d = Math.hypot(e.x - c.x, e.z - c.z), front = ahead > c.l / 2, back = ahead < -c.l / 2, o = c.l / 2 + .06, sx = -fz, sz = fx, big = c.w > 1.2;
+      if (front || back) {                                                  // one half is seen at a time; lamps shine mostly straight ahead
+        const f = front ? 1 : -1, w = k * Math.min(1, .25 + Math.abs(ahead) / d), x = c.x + fx * o * f, z = c.z + fz * o * f, y = c.y + fy * o * f + (c.h > 2.2 ? .95 : .78), t = front ? [w, w * .9, w * .68] : [(.4 + .5 * Math.min(1, c.brake)) * w, .05 * w, .03 * w];
+        for (const s of big && !(front && c.type === 'auto') ? [-.38, .38] : [0]) add(x + sx * c.w * s, y, z + sz * c.w * s, ...t, 0);
+      }
+      if (d < far) { const a = this.beams++ * 16, W = (big ? 5.5 : 3.6) * k, l = big ? 15 : 11; B.set([sx * W, 0, sz * W, 0, 0, 1, 0, 0, -fx * l, -fy * l, -fz * l, 0, c.x + fx * o, c.y + fy * o + .08, c.z + fz * o, 1], a); }
+    }
+    return add;
+  }
+  _shone() {
+    const g = this.glow.geometry; g.setDrawRange(0, this.lit); this.glow.visible = this.lit > 0; this.beam.count = this.beams; this.beam.visible = this.beams > 0;
+    if (this.lit) for (const a of Object.values(g.attributes)) { a.clearUpdateRanges(); a.addUpdateRange(0, this.lit * a.itemSize); a.needsUpdate = true; } if (this.beams) { const a = this.beam.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, this.beams * 16); a.needsUpdate = true; }
   }
   _blocks(c, p) {                                                           // does c stand between the camera and the player? then it is drawn see-through
     const m = this.me; if (Math.abs(p.x - m.x) + Math.abs(p.z - m.z) < 2) return false;   // the driver's own eyes
@@ -266,15 +287,15 @@ export class MumbaiTraffic {
     return false;
   }
   _materials() {
-    this.uniforms = { time: { value: 0 }, down: { value: 0 }, signs: { value: signs() } };
+    this.uniforms = { time: { value: 0 }, down: { value: 0 }, signs: { value: signs() }, heads: NIGHT.heads };
     const make = under => {
       const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, ...(under ? { stencilWrite: true, stencilFunc: THREE.EqualStencilFunc, stencilRef: 1 } : {}) });
       m.onBeforeCompile = s => {
         Object.assign(s.uniforms, this.uniforms);
-        s.vertexShader = `attribute vec4 vc; attribute vec2 duv; attribute vec4 st; uniform float time; varying vec3 vC; varying vec3 vG; varying vec2 vD; varying float vF; varying highp float vY;\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        s.vertexShader = `attribute vec4 vc; attribute vec2 duv; attribute vec4 st; uniform float time,heads; varying vec3 vC; varying vec3 vG; varying vec2 vD; varying float vF; varying highp float vY;\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
           { float k=floor(vc.a+.5); vC=vc.rgb; vG=vec3(0.); vD=duv; vF=st.w; vY=(modelMatrix*instanceMatrix*vec4(position,1.)).y;
             if(k==1.) vC*=instanceColor; if(k==2.) vC=.12+.6*fract(st.z*vec3(7.13,23.7,51.9));
-            float bl=step(.5,fract(time*1.4+st.z)); if(k==3.) vG=vec3(.55,.5,.38); if(k==4.) vG=vec3(1.,.05,.02)*st.x*.9; if(k==5.) vG=vec3(1.,.45,.0)*bl*step(.5,st.y); if(k==6.) vG=vec3(1.,.45,.0)*bl*step(.5,-st.y); }`);
+            float bl=step(.5,fract(time*1.4+st.z)); float on=step(st.z*.98+.01,heads); if(k==3.) vG=vec3(.55,.5,.38)*(1.+on); if(k==4.) vG=vec3(1.,.05,.02)*max(st.x*.9,on*.45); if(k==5.) vG=vec3(1.,.45,.0)*bl*step(.5,st.y); if(k==6.) vG=vec3(1.,.45,.0)*bl*step(.5,-st.y); }`);
         s.fragmentShader = 'uniform sampler2D signs; uniform float down; varying vec3 vC; varying vec3 vG; varying vec2 vD; varying float vF; varying highp float vY;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
           ${under ? '' : 'if(vY<-.04&&down<.5) discard;'} if(vF<.99&&fract(52.98*fract(dot(floor(gl_FragCoord.xy),vec2(.0671,.00584))))>vF) discard;
           diffuseColor.rgb=vC; if(vD.x>=0.) diffuseColor.rgb=texture2D(signs,vD).rgb;`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vG;');
@@ -292,6 +313,9 @@ export class MumbaiTraffic {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 8, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(.6, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), N); this.shade.frustumCulled = false; this.shade.count = 0;
     this.lens = new THREE.InstancedMesh(new THREE.BoxGeometry(.5, .28, .5), new THREE.MeshBasicMaterial({ toneMapped: false }), 200); this.lens.frustumCulled = false; this.lens.count = 0; this.lens.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(this.shade, this.lens);
+    const K = N * 2 + 200, P = new THREE.BufferGeometry(); for (const [n, s] of [['position', 3], ['tint', 3], ['seed', 1]]) P.setAttribute(n, new THREE.BufferAttribute(new Float32Array(K * s), s).setUsage(THREE.DynamicDrawUsage));
+    this.glow = new THREE.Points(P, glowPoints(1.5, 'heads')); this.beam = new THREE.InstancedMesh(beamShape(), groundLight([.4, .36, .27], true), N); this.beam.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.glow.renderOrder = 1; this.beam.renderOrder = -1;
+    for (const o of [this.glow, this.beam]) { o.frustumCulled = o.visible = false; this.group.add(o); }
   }
 }
 
