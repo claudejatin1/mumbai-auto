@@ -25,11 +25,12 @@ const CSS = `
 #phone nav{display:grid;grid-template-columns:repeat(4,auto);gap:4px;padding:6px;background:#efe3bb}#phone nav button{background:none;color:#15140f;padding:0 4px;font-size:15px}#phone nav button[aria-pressed=true]{background:#15140f;color:#fff8e2}
 #phone .goal{display:grid;gap:3px;padding:8px 0;border-top:1px solid #e0d3a6}#phone .goal:first-child{border:0;padding-top:0}#phone .goal.ok{color:#5d5742}
 #phone .svc{font-weight:700;font-size:14px;border:2px solid #15140f;border-radius:7px;padding:0 7px}#phone .tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}#phone .pick{display:grid;gap:2px;text-align:left;padding:8px 12px;background:#e6dab3;color:#15140f;border:3px solid transparent}#phone .pick[aria-pressed=true]{background:#ffc814;border-color:#15140f}#phone .pick b{font-size:17px}#phone button:disabled{opacity:.55;cursor:default}#phone .duty{display:flex;justify-content:space-between;align-items:center;background:#e6dab3;color:#15140f}
+#phone .quit{display:grid;gap:6px;position:sticky;bottom:0;background:#fff8e2;padding:4px 0 6px;margin-bottom:-6px}#phone .pair{display:grid;grid-template-columns:auto 1fr;gap:8px}#phone .stopit{background:#b3200a;color:#fff}
 #phone .key{display:none}
 #phone:not(.full) nav{display:none}
 @media(hover:hover) and (pointer:fine){#phone{max-height:calc(100dvh - var(--t,104px) - 30px)}#phone .key{display:inline;font-weight:500;font-size:14px;opacity:.7}}
 @media(max-width:560px){#phone.full{width:calc(100vw - 24px);top:12px;max-height:calc(100dvh - 225px)}#phone .in{padding:9px 10px 10px}}
-@media(max-height:460px){.asking #sign{display:none}.asking #spd{left:calc(50% + 56px)}#phone.ask{width:min(340px,calc(100vw - 310px));max-height:calc(100dvh - 134px)}#phone.ask header{display:none}#phone.ask .stops{grid-template-columns:1fr 1fr}#phone.ask .in{gap:5px;padding:8px 10px}#phone.ask .big{font-size:24px}#phone{width:min(280px,calc(50vw - 90px));max-height:calc(100dvh - var(--t,84px) - 122px)}#phone.full{top:12px;max-height:calc(100dvh - 134px)}}
+@media(max-height:460px){#phone:not(.full) .area{display:none}#phone:not(.full) .in{gap:3px;padding-top:6px}.asking #sign{display:none}.asking #spd{left:calc(50% + 56px)}#phone.ask{width:min(340px,calc(100vw - 310px));max-height:calc(100dvh - 134px)}#phone.ask header{display:none}#phone.ask .stops{grid-template-columns:1fr 1fr}#phone.ask .in{gap:5px;padding:8px 10px}#phone.ask .big{font-size:24px}#phone{width:min(280px,calc(50vw - 90px));max-height:calc(100dvh - var(--t,84px) - 122px)}#phone.full{top:12px;max-height:calc(100dvh - 134px)}}
 `;
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; for (const x of k.flat()) if (x !== null && x !== undefined && x !== false) e.append(x); return e; };
 const rs = n => '₹' + Math.round(n).toLocaleString('en-IN'), far = m => m < 950 ? Math.max(0, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(1) + ' km', time = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -46,15 +47,18 @@ export class RidePhone {
     this.root = el('section'); this.root.id = 'phone'; this.root.setAttribute('aria-label', 'Driver phone'); this.scr = el('div', 'scr'); this.root.append(this.scr); document.body.append(this.root);
     this.youtube = new YouTubeApp(this.root, () => this.show(false));
     try { this.mute = localStorage.getItem('mumbai-mute') === '1'; } catch { this.mute = false; }
-    rides.on(ev => { if (ev === 'offer') { this.show(false); this.ring([660, 880, 660, 880], .13); } if (ev === 'ride') this.ring([520, 780], .1); if (ev === 'paid') { this.show(false); this.ring([780, 1040, 1310], .09); } if (ev === 'cancel') this.ring([330, 250], .16); if (ev === 'bump') this.ring([170], .1); this.draw(); });
+    rides.on(ev => { if (ev !== 'bump' && ev !== 'goal') this.sure = false; if (ev === 'offer') { this.show(false); this.ring([660, 880, 660, 880], .13); } if (ev === 'ride') this.ring([520, 780], .1); if (ev === 'paid') { this.show(false); this.ring([780, 1040, 1310], .09); } if (ev === 'cancel') this.ring([330, 250], .16); if (ev === 'bump') this.ring([170], .1); this.draw(); });
     const wake = () => { try { this.audio ??= new AudioContext(); this.audio.resume(); } catch { /* no sound */ } }; addEventListener('pointerdown', wake); addEventListener('keydown', wake);
     addEventListener('keydown', e => {
       if (e.repeat || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains('mapped')) return;
       if (e.code === 'KeyP') this.show(!this.full); else if (rides.phase === 'offer' && !this.full && e.code === 'KeyY') rides.accept(); else if (rides.phase === 'offer' && !this.full && e.code === 'KeyN') rides.decline(); else if (rides.phase === 'done' && e.code === 'KeyY') rides.dismiss();
+      else if (rides.active && !this.full) { if (e.code === 'KeyX') this.ask(!this.sure); else if (this.sure && e.code === 'KeyN') this.ask(false); else if (this.sure && e.code === 'KeyY') rides.cancel(); }
     });
     this.draw();
   }
   show(full, tab = 'ride') { this.full = full; this.tab = tab; this.sure = false; this.root.classList.toggle('full', full); this.draw(); }
+  /** Ask whether to give up the current job, or take the question back. */
+  ask(on) { this.sure = on && this.rides.active; this.draw(); }
   ring(notes, gap) {
     const a = this.audio; if (this.mute || !a || a.state !== 'running') return;
     notes.forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + i * gap; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + gap * 1.7); o.connect(g).connect(a.destination); o.start(t); o.stop(t + gap * 1.8); });
@@ -87,8 +91,10 @@ export class RidePhone {
     }
     if (R.active) {
       const to = R.phase === 'drop' ? r.to : r.from; L.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); L.svg.setAttribute('viewBox', '0 0 40 40'); L.svg.setAttribute('aria-hidden', 'true'); L.path = L.svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path')); L.what = el('b'); L.where = el('small'); L.clock = el('small');
-      const inn = el('div', 'in', el('div', '', el('small', '', food ? (R.phase === 'drop' ? 'Deliver to ' + r.who.name : 'Collect: ' + r.item) : (R.phase === 'drop' ? 'Drop ' : 'Pick up ') + r.who.name), el('h2', '', to.name), to.area !== to.name && el('small', '', to.area)), L.clock);
-      if (more) { inn.append(el('p', '', '“' + r.say + '”'), this._stop(r.from, 'pickup'), this._stop(r.to, far(r.metres) + (food ? ' trip, ' : ' ride, ') + rs(r.fare) + (r.bonus ? ' + ' + rs(r.bonus) + ' bonus' : ''), true)); inn.append(this.sure ? el('div', 'two', this._button(food ? 'Keep order' : 'Keep ride', () => { this.sure = false; this.draw(); }, 'no'), this._button('Yes, cancel', () => R.cancel())) : this._button(food ? 'Cancel order' : 'Cancel ride', () => { this.sure = true; this.draw(); }, 'no')); if (this.sure) inn.append(el('small', '', 'Cancelling counts as a 2 star rating.')); }
+      const inn = el('div', 'in', el('div', '', el('small', '', food ? (R.phase === 'drop' ? 'Deliver to ' + r.who.name : 'Collect: ' + r.item) : (R.phase === 'drop' ? 'Drop ' : 'Pick up ') + r.who.name), el('h2', '', to.name), to.area !== to.name && el('small', 'area', to.area)), L.clock);
+      if (more) { inn.append(el('p', '', '“' + r.say + '”'), this._stop(r.from, 'pickup'), this._stop(r.to, far(r.metres) + (food ? ' trip, ' : ' ride, ') + rs(r.fare) + (r.bonus ? ' + ' + rs(r.bonus) + ' bonus' : ''), true)); }
+      const what = food ? 'order' : 'ride', key = k => more ? '' : k;             // always in reach, with one question so a stray tap does not end the job
+      inn.append(this.sure ? el('div', 'quit', el('small', '', 'Cancel this ' + what + '? It counts as 2 stars.'), el('div', 'pair', this._button('Keep', () => this.ask(false), 'no', key('N')), this._button('Yes, cancel', () => R.cancel(), 'stopit', key('Y')))) : el('div', 'quit', this._button('Cancel ' + what, () => this.ask(true), 'no', key('X'))));
       return [el('div', 'nav', L.svg, el('div', '', L.what, L.where)), inn];
     }
     if (R.phase === 'done') {
