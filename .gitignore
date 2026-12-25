@@ -1,0 +1,6 @@
+water.wkb
+work.pkl
+*.osm.pbf
+*.parquet
+*.npy
+__pycache__/

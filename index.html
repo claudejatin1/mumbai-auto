@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Mumbai road network</title>
+<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, built in Three.js from OpenStreetMap. Drive a black and yellow auto rickshaw, jump to any place, tap the map to get a route, or let the autopilot drive it. A game road map and driving sandbox.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700;800&display=swap">
+<style>
+:root{--y:#ffc814;--k:#15140f;--w:#fff8e2}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#e9c79c;color:var(--w);font:500 16px/1.3 Mukta,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#gl{position:fixed;inset:0;width:100%;height:100%}
+button,input{font:inherit;color:inherit;border:0;border-radius:10px}
+button{background:var(--k);min-height:44px;padding:0 16px;font-weight:700;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button[aria-pressed=true]{background:var(--y);color:var(--k)}
+#sign{position:fixed;left:12px;top:12px;max-width:min(380px,calc(100vw - 160px));background:var(--k);border-radius:12px;padding:10px 14px 11px;border-bottom:5px solid var(--y)}
+h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywhere}
+#sub{font-size:14px;opacity:.85;margin-top:3px}
+#mini{position:fixed;right:12px;top:12px;width:128px;height:128px;border-radius:50%;border:4px solid var(--k);background:#2a2820;padding:0;overflow:hidden}
+#mini canvas{width:100%;height:100%}
+#spd{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);text-align:center;background:var(--k);border-radius:12px;padding:10px 14px 6px;min-width:128px;font-size:14px;pointer-events:none}
+#spd b{display:block;font-size:44px;line-height:.9;font-weight:800}
+#acts{position:fixed;right:12px;top:150px;display:grid;gap:8px;width:128px}
+.pad{position:fixed;bottom:20px;display:flex;gap:10px}.pad button{width:68px;height:68px;padding:0;font-size:17px;opacity:.88}
+#pl{left:14px}#pr{right:14px}
+@media(hover:hover) and (pointer:fine){.pad{display:none}}
+#map{position:fixed;inset:0;background:#1d1c17;display:none}#map.on{display:block}
+#mc{position:absolute;inset:0;width:100%;height:100%}
+#bar{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:8px;max-width:560px}
+#find{flex:1;background:#fff;color:var(--k);min-height:44px;padding:0 14px;font-size:16px}
+#list{position:absolute;left:12px;top:64px;width:min(380px,calc(100vw - 24px));max-height:50vh;overflow:auto;display:grid;gap:2px;touch-action:pan-y}
+#list button{text-align:left;display:flex;justify-content:space-between;gap:10px;align-items:center;border-radius:4px}#list small{font-weight:500;opacity:.7;font-size:14px}
+#hint{position:absolute;left:12px;bottom:34px;font-size:15px;background:var(--k);padding:6px 12px;border-radius:8px}
+#osm{position:fixed;left:50%;bottom:2px;transform:translateX(-50%);font-size:13px;color:#15140f;background:#fff8e2c0;padding:0 6px;border-radius:4px;white-space:nowrap;z-index:3}#osm a{color:inherit}
+#load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:var(--y);color:var(--k);z-index:5;padding:20px}#load p{margin:6px 0 0;font-weight:700}#load h1{font-size:44px}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body>
+<canvas id="gl"></canvas>
+<section id="sign" aria-live="off"><h1 id="nm">Mumbai</h1><div id="sub"></div></section>
+<button id="mini" aria-label="Open the map"><canvas id="mm" width="256" height="256"></canvas></button>
+<div id="acts"><button id="auto" aria-pressed="false">Autopilot</button><button id="cam">Camera</button></div>
+<div id="spd"><b id="sp">0</b><span id="lim">km/h</span></div>
+<div class="pad" id="pl"><button data-k="left">Left</button><button data-k="right">Right</button></div>
+<div class="pad" id="pr"><button data-k="down">Brake</button><button data-k="up">Go</button></div>
+<section id="map"><canvas id="mc"></canvas><div id="bar"><input id="find" type="search" placeholder="Go to a place, such as Bandra" aria-label="Go to a place" autocomplete="off"><button id="close">Close</button></div><div id="list"></div><div id="hint">Tap the map to set a destination. Drag to move, pinch or scroll to zoom.</div></section>
+<div id="osm"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></div>
+<div id="load"><h1>Mumbai roads</h1><p id="lt">Loading the road network</p></div>
+<script type="module">
+import * as THREE from 'three';
+import { MumbaiRoads, FLAG } from './js/mumbai-roads.js';
+const $ = i => document.getElementById(i), fail = e => { $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; console.error(e); };
+try {
+const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
+const J = f => fetch('data/' + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); });
+const [places, overview, water] = await Promise.all([J('places.json'), J('overview.json'), J('water.json')]);
+
+// ---- scene
+const R = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, stencil: true }); R.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const scene = new THREE.Scene(), HAZE = 0xe9c79c; scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 500, 1750);
+const cam = new THREE.PerspectiveCamera(62, 1, 0.8, 4000);
+scene.add(new THREE.HemisphereLight(0xffeed2, 0x8a7a5a, 2.1)); const sun = new THREE.DirectionalLight(0xffd9a0, 2.2); sun.position.set(-.6, .8, .35); scene.add(sun);
+const tx = document.createElement('canvas'); tx.width = tx.height = 128; { const c = tx.getContext('2d'); c.fillStyle = '#a8935f'; c.fillRect(0, 0, 128, 128); for (let i = 0; i < 700; i++) { c.fillStyle = ['#9c8854', '#b39d68', '#8f8a4e', '#a48d5c'][i % 4]; c.fillRect(Math.random() * 128, Math.random() * 128, 5, 5); } }
+const gt = new THREE.CanvasTexture(tx); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(225, 225); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 4;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, ...roads.groundMaterialProps })); ground.renderOrder = -20; scene.add(ground);
+const wm = new THREE.MeshLambertMaterial({ color: 0x5d8c8a, ...roads.groundMaterialProps });
+for (const p of water) {
+  const ring = a => { const v = []; for (let i = 0; i < a.length; i += 2) v.push(new THREE.Vector2(a[i] - p[0][0], -(a[i + 1] - p[0][1]))); return v; };
+  const s = new THREE.Shape(ring(p[0])); s.holes = p.slice(1).map(h => new THREE.Path(ring(h)));
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), wm); m.position.set(p[0][0], 0, p[0][1]); m.renderOrder = -19; scene.add(m);
+}
+scene.add(roads.group);
+const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .09, 5).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: 0xffc814 }), 200), lamp = new THREE.InstancedMesh(new THREE.BoxGeometry(.45, 1.2, .45).translate(0, 5, 0), new THREE.MeshLambertMaterial({ color: 0x15140f }), 200);
+pole.frustumCulled = lamp.frustumCulled = false; pole.count = lamp.count = 0; scene.add(pole, lamp);
+
+// ---- the auto rickshaw
+const auto = new THREE.Group(), wheels = [];
+{ const mat = (c, o) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, ...o }), Y = mat(0xffc814), K = mat(0x1a1914), G = mat(0xbfd4d2, { transparent: true, opacity: .45 });
+  const side = new THREE.Shape(); [[-1.3, .35], [1.0, .35], [1.35, .75], [1.2, 1.05], [-1.3, 1.05]].forEach((p, i) => i ? side.lineTo(...p) : side.moveTo(...p));
+  const add = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); auto.add(o); return o; };
+  add(new THREE.ExtrudeGeometry(side, { depth: 1.3, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 2 }).translate(0, 0, -.65).rotateY(-Math.PI / 2), K);
+  add(new THREE.BoxGeometry(1.42, .16, 2.0), Y, 0, .98, .3);
+  const roof = new THREE.Shape(); roof.moveTo(-1.35, 1.65); roof.quadraticCurveTo(-1.3, 1.98, -.9, 2.0); roof.lineTo(.5, 2.0); roof.quadraticCurveTo(.85, 1.97, .95, 1.75); roof.lineTo(-1.35, 1.65);
+  add(new THREE.ExtrudeGeometry(roof, { depth: 1.36, bevelEnabled: false }).translate(0, 0, -.68).rotateY(-Math.PI / 2), Y);
+  add(new THREE.BoxGeometry(1.36, .65, .06), Y, 0, 1.35, 1.3); add(new THREE.BoxGeometry(.7, .28, .02), G, 0, 1.45, 1.34);
+  const ws = add(new THREE.BoxGeometry(1.25, .75, .03), G, 0, 1.4, -1.03); ws.rotation.x = -.18;
+  for (const x of [-.65, .65]) for (const z of [-.95, .35]) add(new THREE.BoxGeometry(.05, .8, .05), K, x, 1.4, z);
+  add(new THREE.SphereGeometry(.12), mat(0xfff3c4, { emissive: 0xffe9a0 }), 0, .85, -1.38);
+  for (const x of [-.5, .5]) add(new THREE.BoxGeometry(.16, .12, .03), mat(0xc22a1a, { emissive: 0x801005 }), x, .8, 1.37);
+  for (const [x, z] of [[0, -1.05], [-.58, .85], [.58, .85]]) { const w = add(new THREE.CylinderGeometry(.26, .26, .14, 14).rotateZ(Math.PI / 2), mat(0x0c0c0b), x, .26, z); wheels.push(w); }
+}
+scene.add(auto);
+const sh = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2).scale(.62, 1, 1.05), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .3, depthWrite: false })); sh.position.y = .04; auto.add(sh);
+
+// ---- state
+const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route: null, ri: 0, dest: null }, keys = {};
+window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h }));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function settle(x, z) { for (let i = 0; i < 600; i++) { roads.update(x, z); if (!roads.busy) return; if (roads.lastError) throw roads.lastError; await wait(4); } }
+async function jump(x, z, name) {
+  $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; S.route = null; S.dest = null; setAuto(false); await wait(30); await settle(x, z);
+  const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
+  if (n) { const p = roads.pointAt(n.edge, n.s, roads.laneOffset(n.edge, 1, 0)); Object.assign(S, { x: p.x, y: p.y, z: p.z, h: Math.atan2(-p.dirX, -p.dirZ), v: 0 }); } else Object.assign(S, { x, z, y: 0, v: 0 });
+  camPos = null; $('load').style.display = 'none';
+}
+function setAuto(on) { S.auto = on; $('auto').setAttribute('aria-pressed', on); }
+async function plan(x, z) {
+  const a = roads.nearest(S.x, S.z, S.y, { range: 400 }); if (!a) return false;
+  const g = await roads.loadGraph(); let best = -1, bd = Infinity;                  // destination may be far away: use the region graph
+  for (let e = 0; e < g.E; e++) { if (!(g.flags[e] & FLAG.main) || g.flags[e] & FLAG.private) continue; const n = g.ab[2 * e]; const d = Math.hypot(g.pos[3 * n] / 100 - x, g.pos[3 * n + 2] / 100 - z); if (d < bd) { bd = d; best = e; } }
+  const r = await roads.route({ edge: a.edge.id, s: a.s }, { edge: best, s: 0 }); if (!r) return false;
+  S.route = r; S.ri = 0; S.dest = { x: g.pos[3 * g.ab[2 * best]] / 100, z: g.pos[3 * g.ab[2 * best] + 2] / 100 }; return true;
+}
+function pilot(dt) {                                                                 // follows the route in the left lane
+  const r = S.route; if (!r) { setAuto(false); return [0, 0]; }
+  let k = -1, n = null; const has = i => roads.edges.get(r.edges[i]?.id);
+  for (let i = S.ri; i < Math.min(S.ri + 5, r.edges.length); i++) { const e = has(i); if (!e) break; const q = roads.nearest(S.x, S.z, S.y, { range: 40, filter: f => f === e }); if (q && (!n || q.dist < n.dist - .4)) { n = q; k = i; } }
+  if (!n) { if (roads.busy) return [0, 1]; setAuto(false); return [0, 0]; }
+  S.ri = k; let look = 5 + S.v * .75, i = k, d = r.edges[i].dir, e = n.edge, s = n.s, room, slow = Infinity;
+  while (true) { room = d > 0 ? e.length - s : s; if (look <= room || i === r.edges.length - 1 || !has(i + 1)) break; look -= room; i++; d = r.edges[i].dir; e = has(i); s = d > 0 ? 0 : e.length; }
+  const end = i === r.edges.length - 1, last = r.edges.length > 1 ? (d > 0 ? 0 : e.length) : s, st = end ? last + d * 2 : s + d * look, p = roads.pointAt(e, end ? st : s + d * look, roads.laneOffset(e, d, 0));
+  if (end && Math.hypot(S.x - p.x, S.z - p.z) < 9) { setAuto(false); S.route = null; S.v = 0; return [0, 0]; }
+  let a = Math.atan2(-(p.x - S.x), -(p.z - S.z)) - S.h; a = Math.atan2(Math.sin(a), Math.cos(a));
+  const tv = Math.min(n.edge.speed / 3.6, 60 / 3.6, Math.max(3, 17 - Math.abs(a) * 22)); return [THREE.MathUtils.clamp(a * 2.6, -1, 1), S.v < tv ? 1 : S.v > tv + 1.5 ? -1 : 0];
+}
+let camPos = null, tilt = 0;
+function step(dt) {
+  let steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0), gas = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
+  if (S.auto) [steer, gas] = pilot(dt);
+  const on = S.near?.onRoad, top = on ? 22 : 7;
+  S.v += gas > 0 ? 5.2 * gas * (1 - S.v / top) * dt : gas < 0 ? (S.v > .2 ? -11 : -3) * dt : -Math.sign(S.v) * Math.min(Math.abs(S.v), 1.4 * dt);
+  S.v = Math.max(-4, S.v); if (S.v > top) S.v -= (S.v - top) * 3 * dt;
+  S.h += steer * dt * 1.9 * Math.min(1, Math.abs(S.v) / 4) * Math.sign(S.v || 1) / (1 + Math.abs(S.v) * .045);
+  S.x -= Math.sin(S.h) * S.v * dt; S.z -= Math.cos(S.h) * S.v * dt; tilt += (steer * S.v * .006 - tilt) * Math.min(1, dt * 6);
+  const n = S.near = roads.nearest(S.x, S.z, S.y, { range: 40 }); let gy = 0;
+  if (n) {
+    const e = n.edge, half = e.width / 2 - .75, wall = Math.abs(n.y) > 1.3;             // parapets hold you on flyovers and in underpasses
+    if (wall && Math.abs(n.lateral) > half && Math.abs(n.lateral) < half + 3 && Math.abs(S.y - n.y) < 2.5 && n.s > 6 && n.s < e.length - 6) { const c = Math.sign(n.lateral) * half - n.lateral; S.x += n.dirZ * c; S.z -= n.dirX * c; S.v *= 1 - .8 * dt; }
+    if (n.onRoad || (wall && Math.abs(S.y - n.y) < 2.5 && n.dist < e.width / 2 + 1)) gy = n.y;
+  }
+  S.y += (gy - S.y) * Math.min(1, dt * (Math.abs(gy - S.y) > 1 ? 5 : 14));
+  const fwd = n ? -(Math.sin(S.h) * n.dirX + Math.cos(S.h) * n.dirZ) : 0;
+  auto.position.set(S.x, S.y, S.z); auto.rotation.set(n && gy ? Math.atan(n.slope) * fwd : 0, S.h, tilt, 'YXZ'); for (const w of wheels) w.rotation.x -= S.v * dt / .26;
+  const [bk, up, lk] = S.cam === 0 && S.y < -1 ? [4.2, 2.3, 6] : [[7.5, 3.4, 6], [22, 13, 8], [60, 85, 5]][S.cam], c = new THREE.Vector3(S.x + Math.sin(S.h) * bk, S.y + up, S.z + Math.cos(S.h) * bk);
+  if (!camPos) camPos = c.clone(); camPos.lerp(c, 1 - Math.exp(-dt * 7)); cam.position.copy(camPos); cam.lookAt(S.x - Math.sin(S.h) * lk, S.y + 1.3, S.z - Math.cos(S.h) * lk);
+  roads.setUnderground(cam.position.y < .5); const q = 40; ground.position.set(Math.round(S.x / q) * q, 0, Math.round(S.z / q) * q);
+}
+const m4 = new THREE.Matrix4();
+function signals() { let i = 0; for (const p of roads.pointsNear(S.x, S.z, 500)) { if (p.kind !== 'traffic_signals' || i >= 200) continue; const e = roads.edges.get(p.edge); if (!e) continue; const n = roads.nearest(p.x, p.z, p.y, { range: 5, filter: f => f === e }); if (!n) continue; const o = e.width / 2 + .8; m4.makeTranslation(p.x + n.dirZ * o, p.y, p.z - n.dirX * o); pole.setMatrixAt(i, m4); lamp.setMatrixAt(i++, m4); } pole.count = lamp.count = i; pole.instanceMatrix.needsUpdate = lamp.instanceMatrix.needsUpdate = true; }
+function hud() {
+  const n = S.near, e = n?.onRoad ? n.edge : null, c = e && M.classes[e.cls].replace('_', ' ');
+  $('nm').textContent = e ? e.name || e.ref || 'Unnamed ' + c + ' road' : 'Off the road'; const L = e ? e.lanesF + e.lanesB : 0;
+  $('sub').textContent = e ? [e.name && e.ref ? e.ref : '', c[0].toUpperCase() + c.slice(1), L + (L > 1 ? ' lanes' : ' lane'), e.flags & 1 ? 'one-way' : '', e.flags & 2 ? 'bridge' : '', S.route ? '' : ''].filter(Boolean).join(', ') : 'Steer back to any road';
+  $('sp').textContent = Math.round(Math.abs(S.v) * 3.6); $('lim').textContent = e ? 'km/h, limit ' + e.speed : 'km/h';
+}
+const mx = $('mm').getContext('2d');
+function mini() {
+  const c = mx, k = .32; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2a2820'; c.fillRect(0, 0, 256, 256); c.translate(128, 150); c.rotate(S.h); c.scale(k, k); c.translate(-S.x, -S.z);
+  const path = (e, w, s) => { c.beginPath(); for (let i = 0; i < e.x.length; i++) i ? c.lineTo(e.x[i], e.z[i]) : c.moveTo(e.x[i], e.z[i]); c.lineWidth = w; c.strokeStyle = s; c.stroke(); };
+  for (const e of roads.edges.values()) { const m = e.x.length >> 1; if (Math.abs(e.x[m] - S.x) + Math.abs(e.z[m] - S.z) < 700 + e.length) path(e, e.cls < 4 ? 14 : 7, e.cls < 4 ? '#efe6c8' : '#8b8468'); }
+  if (S.route) for (let i = S.ri; i < Math.min(S.route.edges.length, S.ri + 60); i++) { const e = roads.edges.get(S.route.edges[i].id); if (e) path(e, 20, '#ff5a36'); }
+  c.setTransform(1, 0, 0, 1, 128, 150); c.fillStyle = '#ffc814'; c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 11); c.lineTo(0, 5); c.lineTo(-10, 11); c.fill();
+}
+
+// ---- full map
+const V = { x: 0, z: 0, k: .02 }, mc = $('mc'), OV = [3, 2, 1, 0].map(c => { const p = new Path2D(); for (const [k, g] of overview) if (k === c) for (let i = 0; i < g.length; i += 2) i ? p.lineTo(g[i], g[i + 1]) : p.moveTo(g[i], g[i + 1]); return [p, ['#fff6d8', '#ffc814', '#cbb98a', '#7d7660'][c], [2.6, 2.2, 1.4, .9][c]]; });
+const WP = new Path2D(), BP = new Path2D(); for (const p of water) for (const g of p) { for (let i = 0; i < g.length; i += 2) i ? WP.lineTo(g[i], g[i + 1]) : WP.moveTo(g[i], g[i + 1]); WP.closePath(); } for (const g of M.boundary) { for (let i = 0; i < g.length; i += 2) i ? BP.lineTo(g[i], g[i + 1]) : BP.moveTo(g[i], g[i + 1]); BP.closePath(); }
+function drawMap() {
+  const d = Math.min(devicePixelRatio, 2), w = mc.width = mc.clientWidth * d, h = mc.height = mc.clientHeight * d, c = mc.getContext('2d'), k = V.k * d; c.fillStyle = '#1d1c17'; c.fillRect(0, 0, w, h);
+  c.setTransform(k, 0, 0, k, w / 2 - V.x * k, h / 2 - V.z * k); c.fillStyle = '#2f2c22'; c.fill(BP); c.fillStyle = '#2f5a5c'; c.fill(WP, 'evenodd'); c.lineJoin = 'round';
+  for (const [p, s, q] of OV) { c.strokeStyle = s; c.lineWidth = q * d / k * Math.min(2, .7 + V.k * 6); c.stroke(p); }
+  if (S.route) { c.beginPath(); c.moveTo(S.x, S.z); for (const n of S.route.nodes.slice(S.ri)) c.lineTo(n[0], n[2]); c.strokeStyle = '#ff5a36'; c.lineWidth = 5 * d / k; c.stroke(); }
+  c.setTransform(1, 0, 0, 1, 0, 0); const sx = x => (x - V.x) * k + w / 2, sz = z => (z - V.z) * k + h / 2; c.font = `700 ${14 * d}px Mukta,sans-serif`; c.textAlign = 'center'; const used = [];
+  for (const [n, t, x, z] of places) { if (t === 'village' && V.k < .05 || (t === 'neighbourhood' || t === 'quarter') && V.k < .08 || t === 'suburb' && V.k < .022) continue; const a = sx(x), b = sz(z), q = c.measureText(n).width / 2 + 6; if (a < 0 || b < 0 || a > w || b > h || used.some(u => Math.abs(u[0] - a) < u[2] + q && Math.abs(u[1] - b) < 20 * d)) continue; used.push([a, b, q]); c.lineWidth = 4 * d; c.strokeStyle = '#1d1c17'; c.strokeText(n, a, b); c.fillStyle = '#fff'; c.fillText(n, a, b); }
+  const dot = (x, z, s) => { c.beginPath(); c.arc(sx(x), sz(z), 8 * d, 0, 7); c.fillStyle = s; c.fill(); c.lineWidth = 3 * d; c.strokeStyle = '#15140f'; c.stroke(); }; dot(S.x, S.z, '#ffc814'); if (S.dest) dot(S.dest.x, S.dest.z, '#ff5a36');
+}
+const HINT = $('hint').textContent, open = on => { $('map').classList.toggle('on', on); document.body.classList.toggle('mapped', on); if (on) { V.x = S.x; V.z = S.z; $('hint').textContent = HINT; drawMap(); } else { $('find').value = ''; $('list').textContent = ''; $('find').blur(); } };
+const ptr = new Map(); let moved = 0;
+mc.onpointerdown = e => { mc.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 1) moved = 0; else moved = 99; };
+mc.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return; const o = [...ptr.values()].find(q => q !== p); if (o) { const a = Math.hypot(p[0] - o[0], p[1] - o[1]), b = Math.hypot(e.clientX - o[0], e.clientY - o[1]); zoom(b / (a || 1), o[0], o[1]); } else { V.x -= (e.clientX - p[0]) / V.k; V.z -= (e.clientY - p[1]) / V.k; } moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]); drawMap(); };
+mc.onpointercancel = e => ptr.delete(e.pointerId);
+mc.onpointerup = async e => { ptr.delete(e.pointerId); if (moved > 8) return; const x = V.x + (e.clientX - mc.clientWidth / 2) / V.k, z = V.z + (e.clientY - mc.clientHeight / 2) / V.k; $('hint').textContent = 'Finding a route'; try { const ok = await plan(x, z); $('hint').textContent = ok ? `Route ready: ${(S.route.length / 1000).toFixed(1)} km. Close the map and drive, or turn on autopilot.` : 'No route to that spot. Try another.'; } catch (er) { $('hint').textContent = 'Could not load the route data. Try again.'; } drawMap(); };
+function zoom(f, cx, cy) { const k = Math.min(1, Math.max(.004, V.k * f)), a = cx - mc.clientWidth / 2, b = cy - mc.clientHeight / 2; V.x += a / V.k - a / k; V.z += b / V.k - b / k; V.k = k; }
+mc.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); drawMap(); };
+$('mini').onclick = () => open(true); $('close').onclick = () => open(false);
+$('find').oninput = () => { const q = $('find').value.trim().toLowerCase(), L = $('list'); L.textContent = ''; if (!q) return; const hit = places.filter(p => p[0].toLowerCase().includes(q)).sort((a, b) => b[0].toLowerCase().startsWith(q) - a[0].toLowerCase().startsWith(q)).slice(0, 8); for (const p of hit) { const b = document.createElement('button'), s = document.createElement('small'); b.textContent = p[0]; s.textContent = p[1]; b.append(s); b.onclick = () => { open(false); jump(p[2], p[3], p[0]).catch(fail); }; L.append(b); } };
+$('auto').onclick = async () => { if (S.auto) return setAuto(false); if (!S.route) { open(true); $('hint').textContent = 'Tap a destination first, then turn on autopilot.'; return; } if (S.ri || S.dest) await plan(S.dest.x, S.dest.z); setAuto(true); };
+$('cam').onclick = () => { S.cam = (S.cam + 1) % 3; };
+const KEY = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape') open(false); if (e.repeat) return; if (KEY[e.code]) { if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') { keys[KEY[e.code]] = 1; if (S.auto) setAuto(false); } } if (e.code === 'KeyM') open(!$('map').classList.contains('on')); if (e.code === 'KeyC') $('cam').click(); });
+addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+document.querySelectorAll('.pad button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys[k] = 1; if (S.auto) setAuto(false); }; b.onpointerup = b.onpointercancel = () => keys[k] = 0; b.oncontextmenu = e => e.preventDefault(); });
+const size = () => { R.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); if ($('map').classList.contains('on')) drawMap(); }; addEventListener('resize', size); size();
+
+const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8222, 18.9440); return [p.x, p.z, 'Marine Drive']; })();
+await jump(...from);
+let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); } if (fr % 60 === 0) signals(); fr++; };
+const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
+window.game = { S, roads, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+} catch (e) { fail(e); }
+</script></body></html>
