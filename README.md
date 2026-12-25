@@ -92,6 +92,8 @@ rides.on((event, rides) => { /* offer, accept, board, ride, bump, paid, goal, ca
 
 A request comes in, the player accepts it, stops at the yellow ring, waits for the passenger to get in, drives to the orange ring and is paid. Fares follow Mumbai's metered auto fare since 1 September 2026 (₹27 for the first 1.5 km, then ₹18.22 per km, `FARE`). Tips, stars, timed jobs (`JOBS`) and the ten missions (`GOALS`) are invented. Money, ratings and missions are kept in the browser's localStorage. Passengers' names and lines are invented; the places are real.
 
+`mumbai-mobile.js` makes the page work on phones: `MobilePlay` runs the touch buttons, the small screen layout and the full screen button, and `SmoothFrames` lowers sharpness, traffic and viewing distance when a phone stays below about 28 frames a second. On touch screens every button in `#acts` other than Autopilot and View goes behind the three dots, so new buttons can simply be added there. iPhones have no full screen for web pages, so there the button explains how to add the game to the home screen (`app.webmanifest`, `icons/`).
+
 | Call | What it gives |
 |---|---|
 | `nearest(x, z, y, {range, filter})` | closest road, its height and heading. Pass `y` to tell a flyover from the road below |
