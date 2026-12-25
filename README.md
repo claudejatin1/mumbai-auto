@@ -137,6 +137,19 @@ sound.quiet = true;                                // turns the game down, as wh
 
 Browsers start sound only after the first tap or key. The Sound button and the switch under Earnings on the phone are the same setting. An iPhone with its ring switch on silent plays no game sound.
 
+### Time of day
+
+`js/mumbai-daylight.js` runs the clock under the small map: one game minute is 2 seconds (`MINUTE`), so a day takes 48 minutes. The sky, sun, moon, haze and water follow it. Street lamps, headlights, shop signs and windows come on one by one around sunset; lamps and headlights go off after sunrise. The Time button or T moves on to morning, day, evening and night, and then to Live, which follows the real time in Mumbai. The choice and the hour are kept in localStorage. The clock stands still on the full map.
+
+```js
+import { DayCycle, NIGHT } from './js/mumbai-daylight.js';
+const day = new DayCycle({ scene, hemi, sun, city, roads, acts: document.getElementById('acts'), spot: true });   // spot: false suits phones
+day.update(dt, camera, rig, pictureHeight);        // every frame; rig is the object that carries the player's vehicle
+day.set(18.5);                                     // time lapse to 6:30 PM; day.hour = 18.5 jumps there at once
+```
+
+The colours are in `LOOK`, the hours for lamps, headlights, windows and shops in the tables below it. Lamp light on the ground is drawn as flat glowing shapes, not as real light sources, so it does not shine on people or vehicles; that keeps it fast. To make something else shine at night, use `NIGHT` in its shader. Which windows are lit and when is invented.
+
 ### Nitro boost
 
 Shift, E or the Nitro button gives the auto rickshaw a boost to about 120 km/h (`js/mumbai-nitro.js`). One press burns until the tank is empty, after 4 seconds. Braking, hitting something or a second press stops it. The tank refills in 14 seconds and needs a quarter to start again. Starting a boost turns the autopilot off. To give another vehicle nitro, add `nitro: { top, pull }` to its entry in `PLAYER_VEHICLES`; flames also need `exhaustFlames` on its model.
