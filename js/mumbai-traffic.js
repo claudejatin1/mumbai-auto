@@ -258,7 +258,8 @@ export class MumbaiTraffic {
     lens.count = i; if (i) { lens.instanceMatrix.needsUpdate = true; lens.instanceColor.needsUpdate = true; }
   }
   _blocks(c, p) {                                                           // does c stand between the camera and the player? then it is drawn see-through
-    const m = this.me; if (Math.abs(c.x - m.x) + Math.abs(c.z - m.z) > 45) return false;
+    const m = this.me; if (Math.abs(p.x - m.x) + Math.abs(p.z - m.z) < 2) return false;   // the driver's own eyes
+    if (Math.abs(c.x - m.x) + Math.abs(c.z - m.z) > 45) return false;
     for (let i = 0; i <= 8; i++) { const t = i / 8, x = p.x + (m.x - p.x) * t - c.x, z = p.z + (m.z - p.z) * t - c.z, y = p.y + (m.y + 1.2 - p.y) * t - c.y; if (y > -.3 && y < c.h + .5 && Math.abs(x * c.fx + z * c.fz) < c.l / 2 + .7 && Math.abs(x * c.fz - z * c.fx) < c.w / 2 + .3) return true; }
     return false;
   }
