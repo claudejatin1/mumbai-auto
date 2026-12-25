@@ -26,7 +26,7 @@ body.touch{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-w
 .touch #phone{left:calc(12px + var(--sl));width:min(300px,calc(100vw - var(--mini) - 32px - var(--sl) - var(--sr)));max-height:calc(100dvh - var(--t,104px) - var(--pad) - 90px - var(--sb))}
 .touch #bar{left:calc(12px + var(--sl));right:calc(12px + var(--sr));top:calc(12px + var(--st))}
 .touch #list{left:calc(12px + var(--sl));top:calc(64px + var(--st));max-height:calc(var(--see,100dvh) - 76px - var(--st))}
-.touch #hint{left:calc(12px + var(--sl));right:calc(12px + var(--sr));width:fit-content;bottom:calc(28px + var(--sb))}
+.touch #foot{left:calc(12px + var(--sl));right:calc(12px + var(--sr));max-width:none;bottom:calc(28px + var(--sb))}
 @media(max-width:560px) and (min-height:461px){.touch #phone.full{width:calc(100vw - 24px);top:calc(12px + var(--st));max-height:calc(100dvh - var(--pad) - 96px - var(--st) - var(--sb))}}
 @media(max-height:460px){
 .touch{--pad:70px;--mini:clamp(64px,calc(100dvh - 268px),104px)}
