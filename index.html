@@ -106,7 +106,9 @@ const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route
 window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h, job: rides.save() }));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function settle(x, z) { const end = performance.now() + 45000; while (performance.now() < end) { roads.update(x, z); city.update(x, z); scenery.update(x, z, 20); if (!roads.busy && !city.busy && !scenery.busy) return; const er = roads.lastError || city.lastError || scenery.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
-async function jump(x, z, name) {
+let jumping = false;                                                             // no frames meanwhile: they would keep loading the old place and unloading the new one
+async function jump(x, z, name) { jumping = true; try { await travel(x, z, name); } finally { jumping = false; } }
+async function travel(x, z, name) {
   $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; follow(null, null); S.resume = false; await wait(30); await settle(x, z);
   const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
   if (n) { const p = roads.pointAt(n.edge, n.s, roads.laneOffset(n.edge, 1, 0)); Object.assign(S, { x: p.x, y: p.y, z: p.z, h: Math.atan2(-p.dirX, -p.dirZ), v: 0 }); } else Object.assign(S, { x, z, y: 0, v: 0 });
@@ -220,7 +222,7 @@ const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.
 await jump(...from); if (hot?.job) rides.restore(hot.job); const mobile = new RidePhone(rides, guide);
 const redirect = () => { if (S.auto) return; (rides.active ? rides.reroute() : S.dest ? plan(S.dest.x, S.dest.z) : Promise.resolve()).catch(console.error); };
 let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
-const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
+const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!jumping && !$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
 window.game = { S, rides, guide, mobile, roads, city, scenery, traffic, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>
