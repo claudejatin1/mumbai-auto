@@ -1,6 +1,6 @@
 // The vehicles the player can drive: how they look, how they handle and which work they can do.
 import * as THREE from 'three';
-import { seated } from './mumbai-people.js';
+import { seated } from './mumbai-figures.js';
 import { Cockpit, RiderView } from './mumbai-cockpit.js';
 
 /**

@@ -2,7 +2,7 @@
 // This file holds the rules and the figures in the 3D world. The phone screen is mumbai-phone.js.
 import * as THREE from 'three';
 import { FLAG } from './mumbai-roads.js';
-import { figure, seated, giveBag, dispose } from './mumbai-people.js';
+import { figure, seated, giveBag, dispose } from './mumbai-figures.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0], KEY = 'mumbai-rides-1';
 /** Mumbai's metered auto fare since 1 September 2026: Rs 27 for the first 1.5 km, then Rs 18.22 per km. */
