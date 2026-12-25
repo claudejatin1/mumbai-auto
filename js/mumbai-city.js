@@ -1,0 +1,157 @@
+// Buildings and water for the Mumbai map, streamed around the player. Works beside MumbaiRoads and uses the same coordinates.
+import * as THREE from 'three';
+
+const CELL = 500;
+
+export class MumbaiCity {
+  /** @param {import('./mumbai-roads.js').MumbaiRoads} roads  @param {{radius?:number, waterRadius?:number}} opts how far buildings and water are drawn, metres */
+  constructor(roads, opts = {}) {
+    this.base = roads.base; this.m = roads.manifest; this.radius = opts.radius ?? 1300; this.waterRadius = opts.waterRadius ?? 3500;
+    this.group = new THREE.Group(); this.tiles = new Map(); this.cells = new Map(); this.water = new Map(); this.packs = new Map(); this.busy = true;
+    this.haveB = new Set(this.m.buildings.tiles.map(t => t[0] + '_' + t[1])); this.haveW = new Set(this.m.water.tiles.map(t => t.join('_')));
+    this._materials(roads.groundMaterialProps);
+  }
+  /** Call every frame (or a few times a second) with the player position. seconds drives the waves. */
+  update(x, z, seconds = 0) {
+    this.waterMat.uniforms.t.value = seconds;
+    const far = (k, T) => { const [i, j] = k.split('_').map(Number); return Math.hypot(Math.max(i * T - x, 0, x - (i + 1) * T), Math.max(j * T - z, 0, z - (j + 1) * T)); };
+    const near = (T, R, have) => { const o = []; for (let i = Math.floor((x - R) / T); i <= Math.floor((x + R) / T); i++) for (let j = Math.floor((z - R) / T); j <= Math.floor((z + R) / T); j++) if (have.has(i + '_' + j) && far(i + '_' + j, T) <= R) o.push(i + '_' + j); return o; };
+    const BT = this.m.buildings.tileSize, WT = this.m.tileSize, wb = near(BT, this.radius, this.haveB), ww = near(WT, this.waterRadius, this.haveW);
+    for (const k of wb) if (!this.tiles.has(k)) this._loadBuildings(k);
+    for (const k of ww) if (!this.water.has(k)) this._loadWater(k);
+    for (const [k, t] of this.tiles) if (t.ready && far(k, BT) > this.radius + 500) { for (const c of t.cells) { this._drop(c); this.cells.delete(c.id); } this.tiles.delete(k); }
+    for (const [k, w] of this.water) if (w.ready && far(k, WT) > this.waterRadius + 800) { for (const o of w.obj) { this.group.remove(o); o.geometry.dispose(); } this.water.delete(k); }
+    let best = null, bd = this.radius;
+    for (const c of this.cells.values()) { const d = far(c.key, CELL); if (d > this.radius + 250) this._drop(c); else if (!c.mesh && d < bd) { bd = d; best = c; } }
+    if (best) this._build(best);                                            // one cell per call keeps frames smooth
+    return this.busy = !!best || wb.some(k => !this.tiles.get(k)?.ready) || ww.some(k => !this.water.get(k)?.ready);
+  }
+
+  // ---------------------------------------------------------------- loading
+  async _get(folder, k, kind) {
+    const n = this.m[folder].packSize, url = n ? this.base + folder + '/' + k.split('_').map(v => Math.floor(v / n)).join('_') + '.json' : this.base + folder + '/' + k + (kind === 'bin' ? '.bin.gz' : '.json');
+    const pull = async () => { const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); return n || kind !== 'bin' ? r.json() : r.arrayBuffer(); };
+    let d;
+    if (n) {                                                               // several tiles bundled in one file
+      if (!this.packs.has(url)) { this.packs.set(url, pull()); if (this.packs.size > 8) this.packs.delete(this.packs.keys().next().value); }
+      try { d = (await this.packs.get(url))[k]; } catch (e) { this.packs.delete(url); throw e; }
+      if (kind === 'bin') d = Uint8Array.from(atob(d), c => c.charCodeAt(0)).buffer;
+    } else d = await pull();
+    if (kind !== 'bin') return d;
+    const b = new Uint8Array(d);                                           // some servers unzip on the way, so look before unzipping
+    return b[0] === 31 && b[1] === 139 ? new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : d;
+  }
+  async _loadBuildings(k) {
+    const t = { ready: false, cells: [] }; this.tiles.set(k, t); let b; try { b = await this._get('buildings', k, 'bin'); } catch (e) { this.tiles.delete(k); this.lastError = e; return; }
+    const [N, V, L] = new Uint32Array(b, 0, 3), T = this.m.buildings.tileSize, [ti, tj] = k.split('_').map(Number); let o = 12;
+    const take = (C, n) => { const a = new C(b.slice(o, o + n * C.BYTES_PER_ELEMENT)); o += n * C.BYTES_PER_ELEMENT; return a; };
+    const cnt = take(Uint8Array, N), type = take(Uint8Array, N), h = take(Uint16Array, N), base = take(Uint8Array, N), a0 = take(Uint16Array, N * 2), d = take(Int16Array, (V - N) * 2);
+    const names = new Map(JSON.parse(new TextDecoder().decode(new Uint8Array(b, o, L)))), by = new Map();
+    for (let i = 0, q = 0; i < N; i++) {
+      const p = new Float32Array(cnt[i] * 2); let x = a0[2 * i], z = a0[2 * i + 1]; p[0] = ti * T + x / 10; p[1] = tj * T + z / 10; let ar = 0;
+      for (let c = 1; c < cnt[i]; c++, q++) { x += d[2 * q]; z += d[2 * q + 1]; p[2 * c] = ti * T + x / 10; p[2 * c + 1] = tj * T + z / 10; }
+      for (let c = 0, e = cnt[i] - 1; c < cnt[i]; e = c++) ar += (p[2 * e] - p[0]) * (p[2 * c + 1] - p[1]) - (p[2 * c] - p[0]) * (p[2 * e + 1] - p[1]);
+      const key = Math.floor(p[0] / CELL) + '_' + Math.floor(p[1] / CELL); let l = by.get(key); if (!l) by.set(key, l = []);
+      l.push({ p, h: h[i] / 10, base: base[i], type: type[i], area: Math.abs(ar) / 2, name: names.get(i) });
+    }
+    for (const [key, list] of by) {                                         // tiles can share a border cell, so the key also names the tile
+      const c = { key, id: key + '@' + k, list, mesh: null }; t.cells.push(c); this.cells.set(c.id, c);
+    }
+    t.ready = true;
+  }
+  async _loadWater(k) {
+    const w = { ready: false, obj: [] }; this.water.set(k, w); let j; try { j = await this._get('water', k, 'json'); } catch (e) { this.water.delete(k); this.lastError = e; return; }
+    const S = this.m.tileSize, [ti, tj] = k.split('_').map(Number);
+    j.forEach((polys, kind) => {
+      if (!polys.length) return; const pos = [], idx = [];
+      for (const p of polys) {
+        const r = p.map(a => { const v = []; for (let i = 0; i < a.length; i += 2) v.push(new THREE.Vector2(a[i] / 10, a[i + 1] / 10)); return v; }), o = pos.length / 3;
+        for (const f of THREE.ShapeUtils.triangulateShape(r[0], r.slice(1))) idx.push(o + f[0], o + f[1], o + f[2]);
+        for (const q of r) for (const v of q) pos.push(v.x, 0, v.y);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx);
+      const m = new THREE.Mesh(g, [this.waterMat, this.wetMat, this.sandMat][kind]); m.position.set(ti * S, 0, tj * S); m.renderOrder = [-17, -18, -19][kind]; this.group.add(m); w.obj.push(m);
+    });
+    w.ready = true;
+  }
+
+  // ---------------------------------------------------------------- queries
+  /** Pushes a circle of radius r out of buildings. Returns {x, z, building} or null when nothing is touched. */
+  collide(x, z, r = 0.8, y = 0) {
+    let hit = null; const i0 = Math.floor(x / CELL), j0 = Math.floor(z / CELL);
+    for (const c of this.cells.values()) {
+      const [i, j] = c.key.split('_').map(Number); if (Math.abs(i - i0) > 1 || Math.abs(j - j0) > 1) continue;
+      for (const b of c.list) {
+        const p = b.p, n = p.length / 2, reach = 40 + 2 * Math.sqrt(b.area) + r; if (Math.abs(p[0] - x) > reach || Math.abs(p[1] - z) > reach || y >= b.h || b.base > y + 2 || b.type === 7) continue;
+        let inside = false, bd = Infinity, bx = 0, bz = 0;
+        for (let a = 0, e = n - 1; a < n; e = a++) {
+          const x1 = p[2 * e], z1 = p[2 * e + 1], x2 = p[2 * a], z2 = p[2 * a + 1]; if ((z1 > z) !== (z2 > z) && x < (x2 - x1) * (z - z1) / (z2 - z1) + x1) inside = !inside;
+          const dx = x2 - x1, dz = z2 - z1, t = Math.min(1, Math.max(0, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1))), px = x1 + dx * t, pz = z1 + dz * t, d = Math.hypot(x - px, z - pz); if (d < bd) { bd = d; bx = px; bz = pz; }
+        }
+        if (!inside && bd >= r) continue; const s = (inside ? -1 : 1) / (bd || 1), k = r + 0.02; x = bx + (x - bx) * s * k; z = bz + (z - bz) * s * k; hit = b;
+      }
+    }
+    return hit && { x, z, building: hit };
+  }
+  /** Named buildings in the loaded area. */
+  *landmarks(x, z, r = 300) { for (const c of this.cells.values()) for (const b of c.list) if (b.name && Math.hypot(b.p[0] - x, b.p[1] - z) < r) yield b; }
+
+  // ---------------------------------------------------------------- meshes
+  _drop(c) { if (!c.mesh) return; this.group.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
+  _build(c) {
+    const [i, j] = c.key.split('_').map(Number), ox = i * CELL, oz = j * CELL; let n = 0; for (const b of c.list) n += b.p.length + 2;
+    const pos = new Float32Array(n * 3), along = new Float32Array(n), dat = new Uint8Array(n * 4), idx = []; let v = 0;
+    for (const b of c.list) {
+      const p = b.p, k = p.length / 2, y0 = b.type === 7 && !b.base ? Math.max(0, b.h - 0.6) : b.base, small = b.area < 70 && b.h < 9 ? 1 : 0, seed = (Math.abs(p[0] * 73.1 + p[1] * 31.7) * 10 | 0) % 251, s = v;
+      for (let q = 0, u = 0; q <= k; q++) { const e = q % k; if (q) u += Math.hypot(p[2 * e] - p[2 * q - 2], p[2 * e + 1] - p[2 * q - 1]); for (const y of [y0, b.h]) { along[v] = u; pos.set([p[2 * e] - ox, y, p[2 * e + 1] - oz], v * 3); dat.set([b.type + small * 16, seed, Math.min(255, b.h - y0), y0], v * 4); v++; } }
+      for (let q = 0; q < k; q++) { const a = s + 2 * q, e = a + 2; idx.push(a, a + 1, e, e, a + 1, e + 1); }
+      if (k === 3) idx.push(s + 1, s + 5, s + 3); else if (k === 4 && convex(p)) idx.push(s + 1, s + 5, s + 3, s + 1, s + 7, s + 5);
+      else { const r = []; for (let q = 0; q < k; q++) r.push(new THREE.Vector2(p[2 * q], p[2 * q + 1])); for (const f of THREE.ShapeUtils.triangulateShape(r, [])) idx.push(s + 1 + 2 * f[0], s + 1 + 2 * f[2], s + 1 + 2 * f[1]); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('bu', new THREE.BufferAttribute(along, 1)); g.setAttribute('bd', new THREE.BufferAttribute(dat, 4)); g.setIndex(v > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
+    c.mesh = new THREE.Mesh(g, this.buildingMat); c.mesh.position.set(ox, 0, oz); c.mesh.name = 'buildings ' + c.id; this.group.add(c.mesh);
+  }
+  _materials(groundProps) {
+    const noise = 'float hs(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);} float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}\n';
+    const B = this.buildingMat = new THREE.MeshLambertMaterial({ flatShading: true });
+    B.onBeforeCompile = s => {
+      s.vertexShader = 'attribute vec4 bd; attribute float bu; varying highp float vU; varying vec4 vD; varying highp vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvD=bd; vU=bu; vW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = 'varying highp float vU; varying vec4 vD; varying highp vec3 vW;\n' + noise + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        { float ty=floor(vD.x+.5), small=step(15.5,ty); ty-=16.*small; float sd=floor(vD.y+.5)/251., H=vD.z, y=vW.y-vD.w; vec3 N=normalize(cross(dFdx(vW),dFdy(vW))); vec3 col; float r2=fract(sd*17.3), r3=fract(sd*41.7);
+          if(abs(N.y)>.5){                                            // roofs: tin and blue tarpaulin on small huts, stained concrete elsewhere
+            col = small>.5 ? (r2<.3?vec3(.10,.27,.47):r2<.6?vec3(.33,.20,.14):r2<.8?vec3(.40,.39,.37):vec3(.27,.28,.29)) : ty==4.?mix(vec3(.38,.42,.45),vec3(.30,.40,.42),r2):ty==1.&&r2<.45?vec3(.42,.19,.12):mix(vec3(.42,.40,.36),vec3(.30,.29,.27),r2);
+            col*=.82+.3*ns(vW.xz*.35);
+          } else {
+            col = r2<.25?vec3(.66,.58,.44):r2<.42?vec3(.60,.47,.38):r2<.56?vec3(.46,.53,.55):r2<.7?vec3(.62,.60,.55):r2<.82?vec3(.52,.55,.44):r2<.92?vec3(.62,.50,.27):vec3(.50,.32,.27);
+            if(ty==3.) col=mix(col,vec3(.36,.45,.50),.55); if(ty==4.) col=mix(col,vec3(.50,.52,.52),.7); if(ty==6.) col=mix(vec3(.80,.74,.62),vec3(.74,.46,.24),step(.6,r2));
+            col*=.86+.22*r3; float u=vU;
+            col*=mix(.74,1.,smoothstep(0.,2.5,y))*(.88+.2*ns(vec2(u*.5,y*.12)));
+            float fh=3.1, w=small>.5?3.4:2.7; vec2 g=vec2(u/w,y/fh), f=fract(g), c=floor(g); vec2 aa=fwidth(g)+.001; float fade=1.-smoothstep(.25,.9,max(aa.x,aa.y));
+            if(ty!=7. && y<H-.6){
+              vec2 lo=vec2(.24,.32), hi=vec2(.76,.80); if(ty==3.){lo=vec2(.06,.22);hi=vec2(.94,.88);} if(ty==4.){lo=vec2(.3,.62);hi=vec2(.7,.86);}
+              vec2 e=smoothstep(lo-aa,lo+aa,f)*(1.-smoothstep(hi-aa,hi+aa,f)); float win=e.x*e.y*step(.12,hs(c+sd*91.));
+              vec3 gl=mix(vec3(.06,.08,.10),vec3(.30,.33,.33),hs(c*1.7+sd*13.)*.6);
+              if(c.y<.5 && ty!=1. && ty!=6. && small<.5){ float sh=step(.08,f.x)*step(f.x,.92)*step(f.y,.78); gl=mix(vec3(.13,.12,.11),vec3(.30,.20,.12),hs(c+sd*7.)); win=sh; }
+              col=mix(col,gl,win*fade+(1.-fade)*.22);
+              col=mix(col,col*1.18,(1.-smoothstep(.0,.05+aa.y,f.y))*fade*step(.5,c.y)*(1.-small));   // floor bands
+            }
+          }
+          diffuseColor.rgb=col*1.25; }`);
+    };
+    B.customProgramCacheKey = () => 'mumbai-building';
+    const flat = (color, code) => { const m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, ...groundProps }); m.onBeforeCompile = s => {
+      s.vertexShader = 'varying highp vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = 'varying highp vec3 vW;\n' + noise + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + code); }; m.customProgramCacheKey = () => code; return m; };
+    this.wetMat = flat(0x7d8a4c, 'float q=ns(vW.xz*.22)*.6+ns(vW.xz*.05)*.6; diffuseColor.rgb*=.55+.7*q;'); this.sandMat = flat(0xcdb27c, 'diffuseColor.rgb*=.88+.2*ns(vW.xz*.3);');
+    this.waterMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: true, ...groundProps,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, sky: { value: new THREE.Color(0xe9c79c) }, deep: { value: new THREE.Color(0x24544f) }, sun: { value: new THREE.Vector3(-.6, .8, .35).normalize() } }]),
+      vertexShader: '#include <fog_pars_vertex>\nvarying highp vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
+      fragmentShader: 'uniform float t; uniform vec3 sky,deep,sun; varying highp vec3 vW;\n#include <fog_pars_fragment>\n' + noise + `
+        float hh(vec2 p){ return ns(p*.16+vec2(t*.22,t*.13))*1.1+ns(p*.47-vec2(t*.33,-t*.21))*.45; }
+        void main(){ vec3 V=normalize(cameraPosition-vW); float d=length(cameraPosition-vW), k=1./(1.+d*.012), e=.35; float a=hh(vW.xz), b=hh(vW.xz+vec2(e,0.)), c=hh(vW.xz+vec2(0.,e));
+          vec3 N=normalize(vec3((a-b)/e*.55*k,1.,(a-c)/e*.55*k)); float fr=.05+.8*pow(1.-max(dot(N,V),0.),4.);
+          vec3 col=mix(deep*(.8+.35*ns(vW.xz*.012)),sky,fr); col+=vec3(1.,.85,.6)*pow(max(dot(reflect(-V,N),sun),0.),90.)*.8;
+          gl_FragColor=vec4(col,1.);\n#include <colorspace_fragment>\n#include <fog_fragment>\n}` });
+  }
+}
+function convex(p) { let s = 0; for (let i = 0; i < 4; i++) { const a = 2 * i, b = 2 * ((i + 1) % 4), c = 2 * ((i + 2) % 4), k = (p[b] - p[a]) * (p[c + 1] - p[b + 1]) - (p[b + 1] - p[a + 1]) * (p[c] - p[b]); if (k * s < 0) return false; s = k || s; } return true; }

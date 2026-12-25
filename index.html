@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Mumbai road network</title>
-<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, built in Three.js from OpenStreetMap. Drive a black and yellow auto rickshaw, jump to any place, tap the map to get a route, or let the autopilot drive it. A game road map and driving sandbox.">
+<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, with 1.8 million buildings, sea, creeks and lakes, built in Three.js from open map data. Drive a black and yellow auto rickshaw, jump to any place, tap the map to get a route, or let the autopilot drive it. A game road map and driving sandbox.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700;800&display=swap">
 <style>
@@ -24,6 +24,7 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 .pad{position:fixed;bottom:20px;display:flex;gap:10px}.pad button{width:68px;height:68px;padding:0;font-size:17px;opacity:.88}
 #pl{left:14px}#pr{right:14px}
 @media(hover:hover) and (pointer:fine){.pad{display:none}}
+@media not ((hover:hover) and (pointer:fine)){.pad{bottom:46px}#spd{bottom:124px}#hint{bottom:46px}}
 #map{position:fixed;inset:0;background:#1d1c17;display:none}#map.on{display:block}
 #mc{position:absolute;inset:0;width:100%;height:100%}
 #bar{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:8px;max-width:560px}
@@ -31,7 +32,7 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 #list{position:absolute;left:12px;top:64px;width:min(380px,calc(100vw - 24px));max-height:50vh;overflow:auto;display:grid;gap:2px;touch-action:pan-y}
 #list button{text-align:left;display:flex;justify-content:space-between;gap:10px;align-items:center;border-radius:4px}#list small{font-weight:500;opacity:.7;font-size:14px}
 #hint{position:absolute;left:12px;bottom:34px;font-size:15px;background:var(--k);padding:6px 12px;border-radius:8px}
-#osm{position:fixed;left:50%;bottom:2px;transform:translateX(-50%);font-size:13px;color:#15140f;background:#fff8e2c0;padding:0 6px;border-radius:4px;white-space:nowrap;z-index:3}#osm a{color:inherit}
+#osm{position:fixed;left:50%;bottom:2px;transform:translateX(-50%);font-size:13px;color:#15140f;background:#fff8e2c0;padding:0 6px;border-radius:4px;width:max-content;max-width:calc(100vw - 12px);text-align:center;line-height:1.2;z-index:3}#osm a{color:inherit}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:var(--y);color:var(--k);z-index:5;padding:20px}#load p{margin:6px 0 0;font-weight:700}#load h1{font-size:44px}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body>
@@ -43,11 +44,12 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 <div class="pad" id="pl"><button data-k="left">Left</button><button data-k="right">Right</button></div>
 <div class="pad" id="pr"><button data-k="down">Brake</button><button data-k="up">Go</button></div>
 <section id="map"><canvas id="mc"></canvas><div id="bar"><input id="find" type="search" placeholder="Go to a place, such as Bandra" aria-label="Go to a place" autocomplete="off"><button id="close">Close</button></div><div id="list"></div><div id="hint">Tap the map to set a destination. Drag to move, pinch or scroll to zoom.</div></section>
-<div id="osm"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></div>
+<div id="osm"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, Overture Maps, Google, Microsoft</div>
 <div id="load"><h1>Mumbai roads</h1><p id="lt">Loading the road network</p></div>
 <script type="module">
 import * as THREE from 'three';
 import { MumbaiRoads, FLAG } from './js/mumbai-roads.js';
+import { MumbaiCity } from './js/mumbai-city.js';
 const $ = i => document.getElementById(i), fail = e => { $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; console.error(e); };
 try {
 const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
@@ -56,18 +58,13 @@ const [places, overview, water] = await Promise.all([J('places.json'), J('overvi
 
 // ---- scene
 const R = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, stencil: true }); R.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-const scene = new THREE.Scene(), HAZE = 0xe9c79c; scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 500, 1750);
+const scene = new THREE.Scene(), HAZE = 0xe9c79c; scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 350, matchMedia('(pointer:coarse)').matches ? 1050 : 1500);
 const cam = new THREE.PerspectiveCamera(62, 1, 0.8, 4000);
 scene.add(new THREE.HemisphereLight(0xffeed2, 0x8a7a5a, 2.1)); const sun = new THREE.DirectionalLight(0xffd9a0, 2.2); sun.position.set(-.6, .8, .35); scene.add(sun);
 const tx = document.createElement('canvas'); tx.width = tx.height = 128; { const c = tx.getContext('2d'); c.fillStyle = '#a8935f'; c.fillRect(0, 0, 128, 128); for (let i = 0; i < 700; i++) { c.fillStyle = ['#9c8854', '#b39d68', '#8f8a4e', '#a48d5c'][i % 4]; c.fillRect(Math.random() * 128, Math.random() * 128, 5, 5); } }
 const gt = new THREE.CanvasTexture(tx); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(225, 225); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 4;
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, ...roads.groundMaterialProps })); ground.renderOrder = -20; scene.add(ground);
-const wm = new THREE.MeshLambertMaterial({ color: 0x5d8c8a, ...roads.groundMaterialProps });
-for (const p of water) {
-  const ring = a => { const v = []; for (let i = 0; i < a.length; i += 2) v.push(new THREE.Vector2(a[i] - p[0][0], -(a[i + 1] - p[0][1]))); return v; };
-  const s = new THREE.Shape(ring(p[0])); s.holes = p.slice(1).map(h => new THREE.Path(ring(h)));
-  const m = new THREE.Mesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), wm); m.position.set(p[0][0], 0, p[0][1]); m.renderOrder = -19; scene.add(m);
-}
+const phone = matchMedia('(pointer:coarse)').matches, city = new MumbaiCity(roads, { radius: phone ? 900 : 1300 }); scene.add(city.group);
 scene.add(roads.group);
 const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .09, 5).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: 0xffc814 }), 200), lamp = new THREE.InstancedMesh(new THREE.BoxGeometry(.45, 1.2, .45).translate(0, 5, 0), new THREE.MeshLambertMaterial({ color: 0x15140f }), 200);
 pole.frustumCulled = lamp.frustumCulled = false; pole.count = lamp.count = 0; scene.add(pole, lamp);
@@ -95,7 +92,7 @@ const sh = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2
 const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route: null, ri: 0, dest: null }, keys = {};
 window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h }));
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function settle(x, z) { for (let i = 0; i < 600; i++) { roads.update(x, z); if (!roads.busy) return; if (roads.lastError) throw roads.lastError; await wait(4); } }
+async function settle(x, z) { const end = performance.now() + 45000; while (performance.now() < end) { roads.update(x, z); city.update(x, z); if (!roads.busy && !city.busy) return; const er = roads.lastError || city.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
 async function jump(x, z, name) {
   $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; S.route = null; S.dest = null; setAuto(false); await wait(30); await settle(x, z);
   const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
@@ -117,8 +114,9 @@ function pilot(dt) {                                                            
   if (!n) { if (roads.busy) return [0, 1]; setAuto(false); return [0, 0]; }
   S.ri = k; let look = 5 + S.v * .75, i = k, d = r.edges[i].dir, e = n.edge, s = n.s, room, slow = Infinity;
   while (true) { room = d > 0 ? e.length - s : s; if (look <= room || i === r.edges.length - 1 || !has(i + 1)) break; look -= room; i++; d = r.edges[i].dir; e = has(i); s = d > 0 ? 0 : e.length; }
-  const end = i === r.edges.length - 1, last = r.edges.length > 1 ? (d > 0 ? 0 : e.length) : s, st = end ? last + d * 2 : s + d * look, p = roads.pointAt(e, end ? st : s + d * look, roads.laneOffset(e, d, 0));
-  if (end && Math.hypot(S.x - p.x, S.z - p.z) < 9) { setAuto(false); S.route = null; S.v = 0; return [0, 0]; }
+  const end = i === r.edges.length - 1, st = d > 0 ? 0 : Math.max(0, s - look), p = roads.pointAt(e, end ? st : s + d * look, roads.laneOffset(e, d, 0));
+  const fin = end && roads.pointAt(e, 0, roads.laneOffset(e, d, 0));
+  if (fin && Math.hypot(S.x - fin.x, S.z - fin.z) < 9) { setAuto(false); S.route = null; S.v = 0; return [0, 0]; }
   let a = Math.atan2(-(p.x - S.x), -(p.z - S.z)) - S.h; a = Math.atan2(Math.sin(a), Math.cos(a));
   const tv = Math.min(n.edge.speed / 3.6, 60 / 3.6, Math.max(3, 17 - Math.abs(a) * 22)); return [THREE.MathUtils.clamp(a * 2.6, -1, 1), S.v < tv ? 1 : S.v > tv + 1.5 ? -1 : 0];
 }
@@ -131,6 +129,7 @@ function step(dt) {
   S.v = Math.max(-4, S.v); if (S.v > top) S.v -= (S.v - top) * 3 * dt;
   S.h += steer * dt * 1.9 * Math.min(1, Math.abs(S.v) / 4) * Math.sign(S.v || 1) / (1 + Math.abs(S.v) * .045);
   S.x -= Math.sin(S.h) * S.v * dt; S.z -= Math.cos(S.h) * S.v * dt; tilt += (steer * S.v * .006 - tilt) * Math.min(1, dt * 6);
+  const hit = !S.auto && city.collide(S.x, S.z, .85, S.y); if (hit) { S.x = hit.x; S.z = hit.z; S.v *= 1 - Math.min(1, 4 * dt); }
   const n = S.near = roads.nearest(S.x, S.z, S.y, { range: 40 }); let gy = 0;
   if (n) {
     const e = n.edge, half = e.width / 2 - .75, wall = Math.abs(n.y) > 1.3;             // parapets hold you on flyovers and in underpasses
@@ -193,8 +192,8 @@ const size = () => { R.setSize(innerWidth, innerHeight, false); cam.aspect = inn
 
 const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8222, 18.9440); return [p.x, p.z, 'Marine Drive']; })();
 await jump(...from);
-let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); } if (fr % 60 === 0) signals(); fr++; };
+let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 60 === 0) signals(); fr++; };
 const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, roads, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+window.game = { S, roads, city, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>

@@ -1,6 +1,6 @@
-# Mumbai Metropolitan Region road network for Three.js
+# Mumbai Metropolitan Region for Three.js: roads, buildings and water
 
-Real OpenStreetMap roads (planet file of 2026-12-21), turned into a connected, tiled, drivable network.
+Real OpenStreetMap roads (planet file of 2026-12-21), turned into a connected, tiled, drivable network, with 1.78 million buildings and detailed water.
 29,175 km of road, 322,501 segments, 253,932 junction and end points, 491 tiles of 4 x 4 km.
 
 ## Run it
@@ -28,6 +28,17 @@ roads.setUnderground(camera.position.y < 0.5);
 const r = roads.nearest(player.x, player.z, player.y);   // r.edge.name, r.y (road height), r.onRoad, r.lateral, r.dirX, r.dirZ
 ```
 
+Buildings and water are a second module beside the roads:
+
+```js
+import { MumbaiCity } from './js/mumbai-city.js';
+const city = new MumbaiCity(roads, { radius: 1300 });   // about 900 suits phones
+scene.add(city.group);
+// every frame:
+city.update(player.x, player.z, performance.now() / 1000);
+const hit = city.collide(player.x, player.z, 0.85, player.y);   // null, or {x, z, building} pushed clear of the wall
+```
+
 | Call | What it gives |
 |---|---|
 | `nearest(x, z, y, {range, filter})` | closest road, its height and heading. Pass `y` to tell a flyover from the road below |
@@ -44,6 +55,8 @@ Units are metres: x = east, y = up, z = south. Origin (0, 0) is 19.05 N, 72.95 E
 - `data/manifest.json`: projection, tile list, road classes, flag values, region boundary, statistics
 - `data/tiles/X_Z.json`: `names`, `edges` and `points` of one tile. An edge crossing a tile border is in both tiles with the same id
 - `data/graph.bin`: whole-region graph, little-endian, in this order: node x,y,z in cm (int32), edge from,to (int32), length m (float32), flags (uint16), speed km/h (uint8), class (uint8), turn rules as from edge, via node, to edge, 1 = only / 0 = banned (int32)
+- `data/buildings/X_Z.bin.gz`: buildings of one 2 x 2 km tile (outline, height, type, name). The byte layout is at the top of `pipeline/6_buildings.py`
+- `data/water/X_Z.json`: three lists of polygons per 4 km tile: water, wetland (mostly mangrove), sand. Coordinates are x, z in 0.1 m from the tile corner; the first ring is the outline, the rest are holes
 - `data/overview.json`, `water.json`, `places.json`: main roads for a map screen, sea and lakes, place names
 
 Edge record: `id, fromNode, toNode, class, flags, lanesForward, lanesBackward, width_dm, speed_kmh, layer, nameIndex, refIndex, osmWayId, xz_cm_delta, y_cm_delta?`. Coordinates are deltas in cm from the tile's corner; heights are deltas in cm and are left out for roads at ground level.
@@ -57,20 +70,27 @@ Flags (add together): oneway 1, bridge 2, tunnel 4, link 8, roundabout 16, priva
 - Heights are generated. OpenStreetMap has no elevations, so flyovers and underpasses get ramps of about 6% and clearance over what they cross. Natural hills are flat. 3,904 of 3,908 crossings have at least 5 m clearance.
 - The region is the 15 districts and sub-districts Mumbai City, Mumbai Suburban, Thane, Kalyan, Bhiwandi, Ulhasnagar, Ambarnath, Vasai, Palghar, Uran, Panvel, Karjat, Khalapur, Pen and Alibag. Whole sub-districts add up to about 6,600 km2, slightly more than the official 6,328 km2.
 
+- **Buildings:** outlines are mapped by OpenStreetMap contributors where available and traced from satellite images by Google and Microsoft elsewhere. Outlines that overlapped a road were trimmed back.
+- **Building heights:** about 24,800 come from the map (height or floor count). About 1.31 million are Google satellite estimates for 2023, good for the general skyline but often several metres off for one building, and tall towers can come out too low. The remaining 458,000 had no reading and use a typical height for their size. Wall colours, windows and shopfronts are invented.
+- **Water:** sea, lakes, creeks and wide rivers are mapped shapes. Narrow streams and drains are mapped as lines, so their widths are typical values. The water surface is flat at y = 0.
+
 ## Rebuild
 
-    pip install osmium shapely pyproj numpy scipy
+    pip install osmium shapely pyproj numpy scipy pyarrow rasterio
     python pipeline/1_parse.py mumbai.osm.pbf work.pkl
     python pipeline/2_build.py work.pkl data
     python pipeline/3_check.py data work.pkl
+    python pipeline/get_buildings.py buildings.parquet
+    python pipeline/4_heights.py buildings.parquet heights.npy 39_EPSG_32643_2023_06_30.json 3b_EPSG_32643_2023_06_30.json
+    python pipeline/5_water.py mumbai.osm.pbf data
+    python pipeline/6_buildings.py buildings.parquet heights.npy data
+    python pipeline/7_check_buildings.py data
 
-## In progress
-
-- `data/water/X_Z.json`: detailed water (sea, creeks, rivers, lakes, streams), wetland and sand polygons on the same 4 km tiles. The demo still draws the simplified `water.json`.
-- Buildings: `pipeline/4_heights.py` and `6_buildings.py` are being tested; no building data is included yet.
+`mumbai.osm.pbf` is any OpenStreetMap extract that covers the region (it is not in the repo). The two JSON files are the height index, from
+https://storage.googleapis.com/open-buildings-temporal-data/v1/manifests/ . Step 2 clears `data/`, so run the steps in order.
 
 ## Licence
 
-Road data © OpenStreetMap contributors, Open Database License 1.0. Your game must show "© OpenStreetMap contributors" with a link to
+Map data © OpenStreetMap contributors, Open Database License 1.0. Building footprints: Overture Maps Foundation, including Google Open Buildings and Microsoft ML Buildings (ODbL). Building heights: Google Open Buildings 2.5D Temporal (ODbL), Sirko et al. 2023, arXiv:2310.11622. Your game must show "© OpenStreetMap contributors" with a link to
 https://www.openstreetmap.org/copyright, and if you publish a changed version of this database you must share it under the same licence.
 Three.js is MIT licensed (`vendor/LICENSE`).

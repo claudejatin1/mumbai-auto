@@ -49,7 +49,7 @@ export class MumbaiRoads {
     this.pit.position.set(x, 0, z);
     const T = this.manifest.tileSize, R = this.radius + 300, want = new Set();
     for (let i = Math.floor((x - R) / T); i <= Math.floor((x + R) / T); i++)
-      for (let j = Math.floor((z - R) / T); j <= Math.floor((z + R) / T); j++) { const k = i + '_' + j; if (this.tileSet.has(k)) want.add(k); }
+      for (let j = Math.floor((z - R) / T); j <= Math.floor((z + R) / T); j++) { const k = i + '_' + j; if (this.tileSet.has(k) && Math.hypot(Math.max(i * T - x, 0, x - (i + 1) * T), Math.max(j * T - z, 0, z - (j + 1) * T)) <= R) want.add(k); }
     for (const k of want) if (!this.tiles.has(k)) this._loadTile(k);
     for (const [k, t] of this.tiles) if (!want.has(k) && t.ready) {        // keep a tile until it is clearly behind us
       const [i, j] = k.split('_').map(Number), dx = Math.max(i * T - x, 0, x - (i + 1) * T), dz = Math.max(j * T - z, 0, z - (j + 1) * T);

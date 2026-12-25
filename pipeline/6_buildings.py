@@ -1,5 +1,5 @@
 """Step 6: tiled buildings with heights, trimmed so none stands on a road.
-usage: python 6_buildings.py buildings.parquet heights.npy datadir work.pkl
+usage: python 6_buildings.py buildings.parquet heights.npy datadir
 Tile file (gzip, 2 km tiles): uint32 count N, uint32 total vertices V, uint32 byte length of names JSON, then
 corner count u8[N], type u8[N], height u16[N] (dm), base u8[N] (m), first corner x,z u16[N*2] (dm from tile corner),
 remaining corners as steps i16[(V-N)*2] (dm), names JSON [[index, name], ...]"""
@@ -21,21 +21,24 @@ def load():
     geo = shapely.from_wkb(t["geometry"].to_numpy()); tf = Transformer.from_crs("EPSG:4326", m["projection"], always_xy=True)
     def f(c): x, y = tf.transform(c[:, 0], c[:, 1]); return np.c_[x, -y]
     geo = shapely.transform(geo, f)
-    hs = np.load(HP); ho = t["height"].to_numpy().astype("f8"); fl = t["num_floors"].to_numpy().astype("f8")
+    hs = np.load(HP); hs[hs < 0] = np.nan; ho = t["height"].to_numpy().astype("f8"); fl = t["num_floors"].to_numpy().astype("f8")
     cls, sub = t["class"].to_pylist(), t["subtype"].to_pylist(); typ = np.array([KEY.get(c) or {"residential": 1, "commercial": 3, "industrial": 4, "education": 5, "medical": 5, "civic": 5, "religious": 6, "transportation": 5, "outbuilding": 8, "entertainment": 3}.get(s, 0) for c, s in zip(cls, sub)], "u1")
     osmsrc = np.array([s[0]["dataset"] == "OpenStreetMap" for s in t["sources"].to_pylist()])
     both = np.isfinite(ho) & np.isfinite(hs) & (ho > 3); q = np.abs(hs - ho)
     print("height check on", both.sum(), "mapped buildings: median error", round(float(np.median(q[both])), 1), "m, correlation", round(float(np.corrcoef(hs[both], ho[both])[0, 1]), 2))
     for a, b in ((3, 10), (10, 20), (20, 40), (40, 80), (80, 400)): k = both & (ho >= a) & (ho < b); print(f"  mapped {a}-{b} m: n={k.sum()} mapped median {np.median(ho[k]):.0f}, satellite median {np.median(hs[k]):.0f}")
     area = shapely.area(geo); guess = np.where(typ == 2, 15, np.where(area < 60, 3.2, 6.0))
-    H = np.where(np.isfinite(ho) & (ho > 1), ho, np.where(fl > 0, fl * 3.1 + 1, np.where(np.isfinite(hs) & (hs > 1.2), np.maximum(hs, 2.8), guess))).clip(2.4, 450)
+    # mapping mistakes: heights that make no sense for the number of floors (Palais Royale really is 320 m)
+    pal = np.array([(n or {}).get("primary") == "Palais Royale" for n in t["names"].to_pylist()]); wrong = (ho > 330) | ((fl > 0) & (ho > fl * 6 + 12) & ~pal); print("implausible mapped heights ignored", int(wrong.sum())); ho[wrong] = np.nan
+    # small footprints beside towers pick up the tower's height, so satellite heights are capped by footprint size
+    H = np.where(np.isfinite(ho) & (ho > 1), ho, np.where(fl > 0, fl * 3.1 + 1, np.where(np.isfinite(hs) & (hs > 1.2), np.clip(hs, 2.8, 3 + 3.2 * np.sqrt(area)), guess))).clip(2.4, 320)
     src = np.where(np.isfinite(ho) & (ho > 1), 0, np.where(fl > 0, 1, np.where(np.isfinite(hs) & (hs > 1.2), 2, 3))); base = np.nan_to_num(t["min_height"].to_numpy().astype("f8")).clip(0, 200); base = np.where(base < H - 1, base, 0)
     name = [(n or {}).get("primary") if n else None for n in t["names"].to_pylist()]
     keep = np.array([not u for u in t["is_underground"].to_pylist()]) & (area > 8)
     c = shapely.centroid(geo); x, z = shapely.get_x(c), shapely.get_y(c)
     # keep the road region: tiles that have roads, and inside or near the boundary
-    reg = shapely.union_all([shapely.Polygon(np.array(b).reshape(-1, 2)).buffer(0) for b in m["boundary"]]).buffer(80); shapely.prepare(reg); keep &= shapely.contains_xy(reg, x, z) | osmsrc & shapely.contains_xy(reg.buffer(1500), x, z)
-    w = shapely.from_wkb(open(D + "/../water.wkb", "rb").read()); parts = shapely.get_parts(w); tr = shapely.STRtree(parts); hit = tr.query(shapely.points(x, z), predicate="within")[0]
+    reg = shapely.union_all([shapely.Polygon(np.array(b).reshape(-1, 2)).buffer(0) for b in m["boundary"]]).buffer(80); shapely.prepare(reg); wide = reg.buffer(1500); shapely.prepare(wide); keep &= shapely.contains_xy(reg, x, z) | osmsrc & shapely.contains_xy(wide, x, z)
+    w = shapely.from_wkb(open(D + "/../water.wkb", "rb").read()); tr = shapely.STRtree(shapely.points(x, z)); pp = shapely.get_parts(w); shapely.prepare(pp); hit = tr.query(pp, predicate="contains")[1]
     wet = np.zeros(len(geo), bool); wet[hit] = True; print("false footprints on water dropped", int((wet & keep & ~osmsrc).sum())); keep &= ~(wet & ~osmsrc)
     # road corridors (sunken tunnels ignored; under flyovers only what is tall enough to touch the deck)
     lines, rad, ys, seen = [], [], [], set()
