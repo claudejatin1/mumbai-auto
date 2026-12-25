@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Mumbai road network</title>
-<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, with 1.8 million buildings, sea, creeks and lakes, built in Three.js from open map data. Drive a black and yellow auto rickshaw, jump to any place, tap the map to get a route, or let the autopilot drive it. A game road map and driving sandbox.">
+<meta name="claude:search" content="A drivable 3D demo of the real road network of the Mumbai Metropolitan Region, with 1.8 million buildings, sea, creeks and lakes, built in Three.js from open map data. Roads are busy with moving autos, taxis, buses, bikes, cars and trucks. Drive a black and yellow auto rickshaw, take ride requests on an in-game phone, pick up passengers and drop them at real places for fares, tips and missions. You can also jump to any place, tap the map to get a route, or let the autopilot drive. A taxi driving game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700;800&display=swap">
 <style>
@@ -25,7 +25,8 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 #pl{left:14px}#pr{right:14px}
 @media(hover:hover) and (pointer:fine){.pad{display:none}}
 @media not ((hover:hover) and (pointer:fine)){.pad{bottom:46px}#spd{bottom:124px}#hint{bottom:46px}}
-#map{position:fixed;inset:0;background:#1d1c17;display:none}#map.on{display:block}
+@media(max-height:460px){#acts{top:12px;right:152px}#sign{max-width:calc(100vw - 304px)}}
+#map{position:fixed;inset:0;z-index:2;background:#1d1c17;display:none}#map.on{display:block}
 #mc{position:absolute;inset:0;width:100%;height:100%}
 #bar{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:8px;max-width:560px}
 #find{flex:1;background:#fff;color:var(--k);min-height:44px;padding:0 14px;font-size:16px}
@@ -39,7 +40,7 @@ h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;overflow-wrap:anywher
 <canvas id="gl"></canvas>
 <section id="sign" aria-live="off"><h1 id="nm">Mumbai</h1><div id="sub"></div></section>
 <button id="mini" aria-label="Open the map"><canvas id="mm" width="256" height="256"></canvas></button>
-<div id="acts"><button id="auto" aria-pressed="false">Autopilot</button><button id="cam">Camera</button></div>
+<div id="acts"><button id="auto" aria-pressed="false">Autopilot</button><button id="cam">Camera</button><button id="trf">Traffic: Busy</button></div>
 <div id="spd"><b id="sp">0</b><span id="lim">km/h</span></div>
 <div class="pad" id="pl"><button data-k="left">Left</button><button data-k="right">Right</button></div>
 <div class="pad" id="pr"><button data-k="down">Brake</button><button data-k="up">Go</button></div>
@@ -51,6 +52,10 @@ import * as THREE from 'three';
 import { MumbaiRoads, FLAG } from './js/mumbai-roads.js';
 import { MumbaiCity } from './js/mumbai-city.js';
 import { MumbaiScenery } from './js/mumbai-scenery.js';
+import { MumbaiTraffic } from './js/mumbai-traffic.js';
+import { MumbaiRides } from './js/mumbai-rides.js';
+import { RouteGuide } from './js/mumbai-guide.js';
+import { RidePhone } from './js/mumbai-phone.js';
 const $ = i => document.getElementById(i), fail = e => { $('load').style.display = 'grid'; $('lt').textContent = 'Could not load the roads: ' + e.message; console.error(e); };
 try {
 const roads = await MumbaiRoads.load('data/', { radius: 1800 }), M = roads.manifest;
@@ -68,6 +73,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.
 const phone = matchMedia('(pointer:coarse)').matches, city = new MumbaiCity(roads, { radius: phone ? 900 : 1300, detailRadius: phone ? 200 : 380 }); scene.add(city.group);
 const scenery = new MumbaiScenery(roads, city, phone ? { near: 240, far: 600 } : {}); scene.add(scenery.group);
 scene.add(roads.group);
+const BUSY = phone ? { Busy: 320, Jam: 480, Light: 120, Off: 0 } : { Busy: 600, Jam: 900, Light: 220, Off: 0 }, traffic = new MumbaiTraffic(roads, { count: BUSY.Busy, max: phone ? 480 : 900, radius: phone ? 420 : 550 }); scene.add(traffic.group);
 const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.09, .09, 5).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: 0xffc814 }), 200), lamp = new THREE.InstancedMesh(new THREE.BoxGeometry(.45, 1.2, .45).translate(0, 5, 0), new THREE.MeshLambertMaterial({ color: 0x15140f }), 200);
 pole.frustumCulled = lamp.frustumCulled = false; pole.count = lamp.count = 0; scene.add(pole, lamp);
 
@@ -88,18 +94,23 @@ const auto = new THREE.Group(), wheels = [];
   for (const [x, z] of [[0, -1.05], [-.58, .85], [.58, .85]]) { const w = add(new THREE.CylinderGeometry(.26, .26, .14, 14).rotateZ(Math.PI / 2), mat(0x0c0c0b), x, .26, z); wheels.push(w); }
 }
 scene.add(auto);
+
+// ---- rides: requests on the phone, passengers at the kerb, directions
+const guide = new RouteGuide(roads); scene.add(guide.group);
+const follow = (route, spot) => { S.route = route; S.ri = 0; S.dest = spot && { x: spot.x, z: spot.z }; guide.set(route, route?.goal); if (!route) { if (S.auto) S.resume = true; setAuto(false); } else if (S.resume) { S.resume = false; setAuto(true); } };
+const rides = await MumbaiRides.load(roads, { city, areas: places, go: follow }); scene.add(rides.group); auto.add(rides.seat);
 const sh = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20).rotateX(-Math.PI / 2).scale(.62, 1, 1.05), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .3, depthWrite: false })); sh.position.y = .04; auto.add(sh);
 
 // ---- state
-const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route: null, ri: 0, dest: null }, keys = {};
-window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h }));
+const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route: null, ri: 0, dest: null, resume: false }, keys = {};
+window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h, job: rides.save() }));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function settle(x, z) { const end = performance.now() + 45000; while (performance.now() < end) { roads.update(x, z); city.update(x, z); scenery.update(x, z, 20); if (!roads.busy && !city.busy && !scenery.busy) return; const er = roads.lastError || city.lastError || scenery.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
 async function jump(x, z, name) {
-  $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; S.route = null; S.dest = null; setAuto(false); await wait(30); await settle(x, z);
+  $('load').style.display = 'grid'; $('lt').textContent = 'Driving to ' + name; follow(null, null); S.resume = false; await wait(30); await settle(x, z);
   const ok = e => e.cls < 7 && !(e.flags & FLAG.tunnel) && e.flags & FLAG.main, n = roads.nearest(x, z, 0, { range: 300, filter: e => e.cls < 5 && ok(e) }) || roads.nearest(x, z, 0, { range: 1500, filter: ok });
   if (n) { const p = roads.pointAt(n.edge, n.s, roads.laneOffset(n.edge, 1, 0)); Object.assign(S, { x: p.x, y: p.y, z: p.z, h: Math.atan2(-p.dirX, -p.dirZ), v: 0 }); } else Object.assign(S, { x, z, y: 0, v: 0 });
-  camPos = null; $('load').style.display = 'none';
+  camPos = null; traffic.reset(); $('load').style.display = 'none';
 }
 function setAuto(on) { S.auto = on; $('auto').setAttribute('aria-pressed', on); }
 async function plan(x, z) {
@@ -107,7 +118,7 @@ async function plan(x, z) {
   const g = await roads.loadGraph(); let best = -1, bd = Infinity;                  // destination may be far away: use the region graph
   for (let e = 0; e < g.E; e++) { if (!(g.flags[e] & FLAG.main) || g.flags[e] & FLAG.private) continue; const n = g.ab[2 * e]; const d = Math.hypot(g.pos[3 * n] / 100 - x, g.pos[3 * n + 2] / 100 - z); if (d < bd) { bd = d; best = e; } }
   const r = await roads.route({ edge: a.edge.id, s: a.s }, { edge: best, s: 0 }); if (!r) return false;
-  S.route = r; S.ri = 0; S.dest = { x: g.pos[3 * g.ab[2 * best]] / 100, z: g.pos[3 * g.ab[2 * best] + 2] / 100 }; return true;
+  r.goal = 0; follow(r, { x: g.pos[3 * g.ab[2 * best]] / 100, z: g.pos[3 * g.ab[2 * best] + 2] / 100 }); return true;
 }
 function pilot(dt) {                                                                 // follows the route in the left lane
   const r = S.route; if (!r) { setAuto(false); return [0, 0]; }
@@ -116,11 +127,18 @@ function pilot(dt) {                                                            
   if (!n) { if (roads.busy) return [0, 1]; setAuto(false); return [0, 0]; }
   S.ri = k; let look = 5 + S.v * .75, i = k, d = r.edges[i].dir, e = n.edge, s = n.s, room, slow = Infinity;
   while (true) { room = d > 0 ? e.length - s : s; if (look <= room || i === r.edges.length - 1 || !has(i + 1)) break; look -= room; i++; d = r.edges[i].dir; e = has(i); s = d > 0 ? 0 : e.length; }
-  const end = i === r.edges.length - 1, st = d > 0 ? 0 : Math.max(0, s - look), p = roads.pointAt(e, end ? st : s + d * look, roads.laneOffset(e, d, 0));
-  const fin = end && roads.pointAt(e, 0, roads.laneOffset(e, d, 0));
-  if (fin && Math.hypot(S.x - fin.x, S.z - fin.z) < 9) { setAuto(false); S.route = null; S.v = 0; return [0, 0]; }
+  const end = i === r.edges.length - 1, goal = r.goal || 0, st = d > 0 ? Math.min(goal, s + look) : Math.max(goal, s - look), at = end ? st : s + d * look, off = roads.laneOffset(e, d, 0);
+  const left = m => {                                                                // is there a sharp left turn from road m to m + 1 of the route?
+    const A = has(m), B = has(m + 1); if (!A || !B) return false; const h = r.edges[m].dir, k = r.edges[m + 1].dir, u = roads.pointAt(A, h > 0 ? A.length : 0), w = roads.pointAt(B, k > 0 ? 0 : B.length);
+    return (u.dirX * w.dirX + u.dirZ * w.dirZ) * h * k < .6 && (w.dirX * u.dirZ - w.dirZ * u.dirX) * h * k > 0;
+  };
+  let run = d > 0 ? at : e.length - at; const o = Math.min(Math.abs(off), e.length / 2);  // aim at the inside corner there, so the target never jumps behind us
+  if (!end && left(i)) run = Math.min(run, e.length - o); if (left(i - 1)) run = Math.max(run, o);
+  const p = roads.pointAt(e, d > 0 ? run : e.length - run, off);
+  const fin = end && roads.pointAt(e, goal, roads.laneOffset(e, d, 0)), rest = fin ? Math.hypot(S.x - fin.x, S.z - fin.z) : Infinity;
+  if (rest < 4 || (rest < 9 && (goal - n.s) * d < 1 && k === r.edges.length - 1)) { S.v = 0; setAuto(false); if (rides.active) S.resume = true; else follow(null, null); return [0, 0]; }
   let a = Math.atan2(-(p.x - S.x), -(p.z - S.z)) - S.h; a = Math.atan2(Math.sin(a), Math.cos(a));
-  const tv = Math.min(n.edge.speed / 3.6, 60 / 3.6, Math.max(3, 17 - Math.abs(a) * 22)); return [THREE.MathUtils.clamp(a * 2.6, -1, 1), S.v < tv ? 1 : S.v > tv + 1.5 ? -1 : 0];
+  const tv = Math.min(n.edge.speed / 3.6, 60 / 3.6, Math.max(3, 17 - Math.abs(a) * 22), traffic.safeSpeed(n), Math.max(2, Math.sqrt(5 * rest))); return [THREE.MathUtils.clamp(a * 2.6, -1, 1), S.v < tv ? 1 : S.v > tv + (tv < 4 ? .3 : 1.5) ? -1 : 0];
 }
 let camPos = null, tilt = 0;
 function step(dt) {
@@ -131,7 +149,8 @@ function step(dt) {
   S.v = Math.max(-4, S.v); if (S.v > top) S.v -= (S.v - top) * 3 * dt;
   S.h += steer * dt * 1.9 * Math.min(1, Math.abs(S.v) / 4) * Math.sign(S.v || 1) / (1 + Math.abs(S.v) * .045);
   S.x -= Math.sin(S.h) * S.v * dt; S.z -= Math.cos(S.h) * S.v * dt; tilt += (steer * S.v * .006 - tilt) * Math.min(1, dt * 6);
-  const hit = !S.auto && city.collide(S.x, S.z, .85, S.y); if (hit) { S.x = hit.x; S.z = hit.z; S.v *= 1 - Math.min(1, 4 * dt); }
+  S.hit = false; const hit = !S.auto && city.collide(S.x, S.z, .85, S.y); if (hit) { S.x = hit.x; S.z = hit.z; S.hit = Math.abs(S.v) > 2.5; S.v *= 1 - Math.min(1, 4 * dt); }
+  const bump = traffic.collide(S.x, S.z, .7, S.y, !S.auto); if (bump) { S.hit ||= Math.abs(S.v) > 2.5; S.x = bump.x; S.z = bump.z; if (!S.auto) S.v *= 1 - Math.min(1, 5 * dt); }
   const n = S.near = roads.nearest(S.x, S.z, S.y, { range: 40 }); let gy = 0;
   if (n) {
     const e = n.edge, half = e.width / 2 - .75, wall = Math.abs(n.y) > 1.3;             // parapets hold you on flyovers and in underpasses
@@ -159,6 +178,10 @@ function mini() {
   const path = (e, w, s) => { c.beginPath(); for (let i = 0; i < e.x.length; i++) i ? c.lineTo(e.x[i], e.z[i]) : c.moveTo(e.x[i], e.z[i]); c.lineWidth = w; c.strokeStyle = s; c.stroke(); };
   for (const e of roads.edges.values()) { const m = e.x.length >> 1; if (Math.abs(e.x[m] - S.x) + Math.abs(e.z[m] - S.z) < 700 + e.length) path(e, e.cls < 4 ? 14 : 7, e.cls < 4 ? '#efe6c8' : '#8b8468'); }
   if (S.route) for (let i = S.ri; i < Math.min(S.route.edges.length, S.ri + 60); i++) { const e = roads.edges.get(S.route.edges[i].id); if (e) path(e, 20, '#ff5a36'); }
+  if (S.dest) {                                                                      // the destination, held at the rim while it is far away
+    const x = (S.dest.x - S.x) * k, z = (S.dest.z - S.z) * k, a = Math.cos(S.h), b = Math.sin(S.h); let u = x * a - z * b, v = x * b + z * a + 22; const f = Math.min(1, 104 / (Math.hypot(u, v) || 1)); u *= f; v *= f;
+    c.setTransform(1, 0, 0, 1, 128 + u, 128 + v); c.beginPath(); c.arc(0, 0, 11, 0, 7); c.fillStyle = rides.phase === 'pickup' ? '#ffc814' : '#ff5a36'; c.fill(); c.lineWidth = 5; c.strokeStyle = '#15140f'; c.stroke();
+  }
   c.setTransform(1, 0, 0, 1, 128, 150); c.fillStyle = '#ffc814'; c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 11); c.lineTo(0, 5); c.lineTo(-10, 11); c.fill();
 }
 
@@ -179,23 +202,25 @@ const ptr = new Map(); let moved = 0;
 mc.onpointerdown = e => { mc.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 1) moved = 0; else moved = 99; };
 mc.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return; const o = [...ptr.values()].find(q => q !== p); if (o) { const a = Math.hypot(p[0] - o[0], p[1] - o[1]), b = Math.hypot(e.clientX - o[0], e.clientY - o[1]); zoom(b / (a || 1), o[0], o[1]); } else { V.x -= (e.clientX - p[0]) / V.k; V.z -= (e.clientY - p[1]) / V.k; } moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]); drawMap(); };
 mc.onpointercancel = e => ptr.delete(e.pointerId);
-mc.onpointerup = async e => { ptr.delete(e.pointerId); if (moved > 8) return; const x = V.x + (e.clientX - mc.clientWidth / 2) / V.k, z = V.z + (e.clientY - mc.clientHeight / 2) / V.k; $('hint').textContent = 'Finding a route'; try { const ok = await plan(x, z); $('hint').textContent = ok ? `Route ready: ${(S.route.length / 1000).toFixed(1)} km. Close the map and drive, or turn on autopilot.` : 'No route to that spot. Try another.'; } catch (er) { $('hint').textContent = 'Could not load the route data. Try again.'; } drawMap(); };
+mc.onpointerup = async e => { ptr.delete(e.pointerId); if (moved > 8) return; if (rides.active) { $('hint').textContent = 'You are on a ride. Finish it or cancel it on the phone to set another destination.'; return; } const x = V.x + (e.clientX - mc.clientWidth / 2) / V.k, z = V.z + (e.clientY - mc.clientHeight / 2) / V.k; $('hint').textContent = 'Finding a route'; try { const ok = await plan(x, z); $('hint').textContent = ok ? `Route ready: ${(S.route.length / 1000).toFixed(1)} km. Close the map and drive, or turn on autopilot.` : 'No route to that spot. Try another.'; } catch (er) { $('hint').textContent = 'Could not load the route data. Try again.'; } drawMap(); };
 function zoom(f, cx, cy) { const k = Math.min(1, Math.max(.004, V.k * f)), a = cx - mc.clientWidth / 2, b = cy - mc.clientHeight / 2; V.x += a / V.k - a / k; V.z += b / V.k - b / k; V.k = k; }
 mc.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); drawMap(); };
 $('mini').onclick = () => open(true); $('close').onclick = () => open(false);
-$('find').oninput = () => { const q = $('find').value.trim().toLowerCase(), L = $('list'); L.textContent = ''; if (!q) return; const hit = places.filter(p => p[0].toLowerCase().includes(q)).sort((a, b) => b[0].toLowerCase().startsWith(q) - a[0].toLowerCase().startsWith(q)).slice(0, 8); for (const p of hit) { const b = document.createElement('button'), s = document.createElement('small'); b.textContent = p[0]; s.textContent = p[1]; b.append(s); b.onclick = () => { open(false); jump(p[2], p[3], p[0]).catch(fail); }; L.append(b); } };
-$('auto').onclick = async () => { if (S.auto) return setAuto(false); if (!S.route) { open(true); $('hint').textContent = 'Tap a destination first, then turn on autopilot.'; return; } if (S.ri || S.dest) await plan(S.dest.x, S.dest.z); setAuto(true); };
+$('find').oninput = () => { const q = $('find').value.trim().toLowerCase(), L = $('list'); L.textContent = ''; if (!q) return; const hit = places.filter(p => p[0].toLowerCase().includes(q)).sort((a, b) => b[0].toLowerCase().startsWith(q) - a[0].toLowerCase().startsWith(q)).slice(0, 8); for (const p of hit) { const b = document.createElement('button'), s = document.createElement('small'); b.textContent = p[0]; s.textContent = p[1]; b.append(s); b.onclick = () => { if (rides.active) { $('list').textContent = ''; $('hint').textContent = 'You are on a ride. Finish it or cancel it on the phone before you jump.'; return; } open(false); jump(p[2], p[3], p[0]).catch(fail); }; L.append(b); } };
+$('auto').onclick = async () => { S.resume = false; if (S.auto) return setAuto(false); if (rides.active) { if (S.route) { S.ri = guide.index; setAuto(true); } else S.resume = true; return; } if (!S.route) { open(true); $('hint').textContent = 'Tap a destination first, then turn on autopilot.'; return; } if (S.ri || S.dest) await plan(S.dest.x, S.dest.z); setAuto(true); };
+$('trf').onclick = () => { const k = Object.keys(BUSY), n = k[(k.findIndex(q => BUSY[q] === traffic.count) + 1) % k.length]; traffic.setCount(BUSY[n]); $('trf').textContent = 'Traffic: ' + n; };
 $('cam').onclick = () => { S.cam = (S.cam + 1) % 3; };
 const KEY = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape') open(false); if (e.repeat) return; if (KEY[e.code]) { if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') { keys[KEY[e.code]] = 1; if (S.auto) setAuto(false); } } if (e.code === 'KeyM') open(!$('map').classList.contains('on')); if (e.code === 'KeyC') $('cam').click(); });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'Escape') open(false); if (e.repeat) return; if (KEY[e.code]) { if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') { keys[KEY[e.code]] = 1; S.resume = false; if (S.auto) setAuto(false); } } if (e.code === 'KeyM') open(!$('map').classList.contains('on')); if (e.code === 'KeyC') $('cam').click(); });
 addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
-document.querySelectorAll('.pad button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys[k] = 1; if (S.auto) setAuto(false); }; b.onpointerup = b.onpointercancel = () => keys[k] = 0; b.oncontextmenu = e => e.preventDefault(); });
+document.querySelectorAll('.pad button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys[k] = 1; S.resume = false; if (S.auto) setAuto(false); }; b.onpointerup = b.onpointercancel = () => keys[k] = 0; b.oncontextmenu = e => e.preventDefault(); });
 const size = () => { R.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); if ($('map').classList.contains('on')) drawMap(); }; addEventListener('resize', size); size();
 
-const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8222, 18.9440); return [p.x, p.z, 'Marine Drive']; })();
-await jump(...from);
-let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
+const hot = window.claude?.hot?.data, from = hot?.x !== undefined ? [hot.x, hot.z, 'where you were'] : (() => { const p = roads.toGame(72.8238, 18.9350); return [p.x, p.z, 'Marine Drive']; })();
+await jump(...from); if (hot?.job) rides.restore(hot.job); const mobile = new RidePhone(rides, guide);
+const redirect = () => { if (S.auto) return; (rides.active ? rides.reroute() : S.dest ? plan(S.dest.x, S.dest.z) : Promise.resolve()).catch(console.error); };
+let t0 = performance.now(), fr = 0; const frame = dt => { step(dt); traffic.update(dt, S, cam); rides.update(dt, S, S.hit); if (guide.update(dt, S)) redirect(); if (S.route && !S.auto) S.ri = guide.index; if (fr % 6 === 0) { roads.update(S.x, S.z); hud(); mini(); mobile.tick(); } city.update(S.x, S.z, performance.now() / 1000); if (fr % 3 === 1) scenery.update(S.x, S.z); if (fr % 60 === 0) signals(); fr++; };
 const loop = t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (!$('map').classList.contains('on')) { frame(dt); R.render(scene, cam); } if (!window.__stop) requestAnimationFrame(loop); };
-window.game = { S, roads, city, scenery, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
+window.game = { S, rides, guide, mobile, roads, city, scenery, traffic, jump, plan, setAuto, frame, settle, render: () => R.render(scene, cam), cam, scene, R, open, V, drawMap }; requestAnimationFrame(loop);
 } catch (e) { fail(e); }
 </script></body></html>

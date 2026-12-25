@@ -50,6 +50,36 @@ scenery.landAt(x, z);                      // 'tree', 'built', 'park', 'mangrove
 scenery.hasPath(edge);                     // true if the road has a footpath, 1.8 m wide on each side, outside edge.width
 ```
 
+Traffic is one more module on top of the roads:
+
+```js
+import { MumbaiTraffic } from './js/mumbai-traffic.js';
+const traffic = new MumbaiTraffic(roads, { count: 600, max: 900, radius: 550 });   // about 320, 480 and 420 suit phones
+scene.add(traffic.group);
+// every frame, player = { x, y, z, h: heading, v: speed in m/s }:
+traffic.update(dt, player, camera);
+const bump = traffic.collide(player.x, player.z, 0.7, player.y);   // null, or {x, z, car} pushed clear of the vehicle
+traffic.setCount(150);                             // lighter traffic; traffic.reset() after a teleport
+```
+
+Vehicles are motorbikes, scooters, autos, black and yellow taxis, hatchbacks, sedans, SUVs, tempos, trucks and red single and double-decker buses. Autos stay out of the island city, as in real life. They keep left, follow and overtake, squeeze into gaps, stop at mapped traffic signals and give way at other junctions. How busy each road is, the vehicle mix and the signal timing are invented, not measured, and turn restrictions are ignored. The settings are `TYPES`, `BUSY` and `CYCLE` at the top of the file.
+
+Ride missions are three small modules: `mumbai-rides.js` holds the rules, passengers and kerb markers, `mumbai-guide.js` gives turn-by-turn directions, and `mumbai-phone.js` is the phone on the screen:
+
+```js
+const guide = new RouteGuide(roads); scene.add(guide.group);
+const rides = await MumbaiRides.load(roads, { city, areas: places, go: (route, spot) => guide.set(route, route?.goal) });
+scene.add(rides.group); auto.add(rides.seat);      // seat is where the passenger sits in your vehicle
+const phone = new RidePhone(rides, guide);
+// every frame, hit = the player bumped into something:
+rides.update(dt, player, hit);
+if (guide.update(dt, player)) rides.reroute();     // true when the player left the route
+phone.tick();                                      // a few times a second
+rides.on((event, rides) => { /* offer, accept, board, ride, bump, paid, goal, cancel, phase */ });
+```
+
+A request comes in, the player accepts it, stops at the yellow ring, waits for the passenger to get in, drives to the orange ring and is paid. Fares follow Mumbai's metered auto fare since 1 September 2026 (₹27 for the first 1.5 km, then ₹18.22 per km, `FARE`). Tips, stars, timed jobs (`JOBS`) and the ten missions (`GOALS`) are invented. Money, ratings and missions are kept in the browser's localStorage. Passengers' names and lines are invented; the places are real.
+
 | Call | What it gives |
 |---|---|
 | `nearest(x, z, y, {range, filter})` | closest road, its height and heading. Pass `y` to tell a flyover from the road below |
@@ -57,6 +87,7 @@ scenery.hasPath(edge);                     // true if the road has a footpath, 1
 | `laneOffset(edge, dir, lane)` | sideways offset of a lane. `dir` 1 or -1, lane 0 is the kerb lane, traffic keeps left |
 | `edgesAt(node)` | roads meeting at a junction (loaded area) |
 | `pointsNear(x, z, r)` | traffic signals, toll booths, speed bumps, crossings |
+| `await reach({edge, s, dir}, metres)` | every road that can be reached within a driving distance |
 | `await route({edge, s}, {edge, s})` | fastest route over the whole region, obeying one-ways and turn bans |
 
 ## Data
@@ -70,6 +101,7 @@ Units are metres: x = east, y = up, z = south. Origin (0, 0) is 19.05 N, 72.95 E
 - `data/water/X_Z.json`: three lists of polygons per 4 km tile: water, wetland (mostly mangrove), sand. Coordinates are x, z in 0.1 m from the tile corner; the first ring is the outline, the rest are holes
 - `data/land/X_Z.bin.gz`: 400 x 400 bytes per 4 km tile, one land class per 10 m square (names in `manifest.scenery.land`)
 - `data/objects/X_Z.json`: railway and metro tracks with heights, platforms, walls, bus stops, single trees, pylons and power lines. Layout at the top of `pipeline/8_scenery.py`
+- `data/ride-places.json`: 3,040 stations, hospitals, malls, colleges, parks and other named places, each with the road and the spot where an auto stops. Layout at the top of `pipeline/10_ride_places.py`
 - `data/overview.json`, `water.json`, `places.json`: main roads for a map screen, sea and lakes, place names
 
 Edge record: `id, fromNode, toNode, class, flags, lanesForward, lanesBackward, width_dm, speed_kmh, layer, nameIndex, refIndex, osmWayId, xz_cm_delta, y_cm_delta?`. Coordinates are deltas in cm from the tile's corner; heights are deltas in cm and are left out for roads at ground level.
@@ -100,6 +132,7 @@ Flags (add together): oneway 1, bridge 2, tunnel 4, link 8, roundabout 16, priva
     python pipeline/6_buildings.py buildings.parquet heights.npy data
     python pipeline/7_check_buildings.py data
     python pipeline/8_scenery.py mumbai.osm.pbf ESA_WorldCover_10m_2021_v200_N18E072_Map.tif data
+    python pipeline/10_ride_places.py mumbai.osm.pbf data
     python pipeline/9_pack_web.py data webdata        # only for hosts that limit the number of files
 
 `mumbai.osm.pbf` is any OpenStreetMap extract that covers the region (it is not in the repo). The two JSON files are the height index, from
