@@ -4,6 +4,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="app.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="theme-color" content="#ffc814"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Mumbai Auto">
+<script>
+// Lets the browser install the game and play it offline (sw.js). A double-clicked file has no web address, so it skips this.
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const worker = navigator.serviceWorker, installed = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  const tell = (message) => worker.ready.then((r) => r.active.postMessage(message)).catch(() => {});
+  const start = () => {
+    tell({ files: performance.getEntriesByType('resource').map((r) => r.name) }); // the first visit loads these before sw.js is running
+    if (installed) tell({ all: true });                                           // saves the rest of the game too
+  };
+  addEventListener('appinstalled', () => tell({ all: true }));
+  addEventListener('load', () => {
+    worker.addEventListener('controllerchange', start); // a newer sw.js took over, perhaps with a new list of files
+    worker.register('sw.js').then((r) => { start(); return r.update(); }).catch(() => {});
+  });
+}
+</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@500;700;800&display=swap">
 <style>
 :root{--y:#ffc814;--k:#15140f;--w:#fff8e2}
@@ -93,7 +109,7 @@ const rides = await MumbaiRides.load(roads, { city, areas: places, go: follow })
 const S = { x: 0, y: 0, z: 0, h: 0, v: 0, auto: false, cam: 0, near: null, route: null, ri: 0, dest: null, resume: false }, keys = {};
 window.claude?.hot?.snapshot(() => ({ x: S.x, z: S.z, h: S.h, job: rides.save(), car: car?.id }));
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function settle(x, z) { const end = performance.now() + 45000; while (performance.now() < end) { roads.update(x, z); city.update(x, z); scenery.update(x, z, 20); if (!roads.busy && !city.busy && !scenery.busy) return; const er = roads.lastError || city.lastError || scenery.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
+async function settle(x, z) { const end = performance.now() + 45000; roads.lastError = city.lastError = scenery.lastError = null; while (performance.now() < end) { roads.update(x, z); city.update(x, z); scenery.update(x, z, 20); if (!roads.busy && !city.busy && !scenery.busy) return; const er = roads.lastError || city.lastError || scenery.lastError; if (er) throw er; await wait(roads.busy || city.busy ? 1 : 0); } }
 let trip = 0, jumping = false;                                                             // no frames meanwhile: they would keep loading the old place and unloading the new one
 async function jump(x, z, name) { jumping = true; try { await travel(x, z, name); } finally { jumping = false; } }
 async function travel(x, z, name) {
@@ -208,7 +224,9 @@ function drawMap() {
 }
 let pin = null;                                                                      // the tapped spot, where the Jump here button goes
 const setPin = p => { pin = p; $('hop').hidden = !p; };
-const jumpTo = (x, z, name) => { open(false); return jump(x, z, name).catch(fail); };
+// Offline, only places that were visited before are on this device. Say so, and carry on from where we were.
+const stay = async e => { console.error(e); $('lt').textContent = 'This area is not saved yet. Connect to the internet to go there.'; await wait(3000); $('load').style.display = 'none'; };
+const jumpTo = (x, z, name) => { open(false); return jump(x, z, name).catch(stay); };
 $('hop').onclick = async () => {
   const p = pin; if (!p || rides.active) return; setPin(null); $('hint').textContent = 'Jumping'; let to = p;
   try { const n = nearestRoad(await roads.loadGraph(), p.x, p.z); if (n.d > 1200) to = n; } catch { /* no road data for the whole region: try the spot itself */ }   // out at sea or in the hills: the closest road

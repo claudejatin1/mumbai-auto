@@ -2,7 +2,6 @@
   "name": "Mumbai Auto",
   "short_name": "Mumbai Auto",
   "description": "Drive an auto rickshaw through the real streets of Mumbai.",
-  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

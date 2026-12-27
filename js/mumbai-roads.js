@@ -66,7 +66,7 @@ export class MumbaiRoads {
   }
   async _loadTile(k) {
     const t = { ready: false, ids: [], pts: [] }; this.tiles.set(k, t);
-    let j; try { j = await this._tile(k); } catch (e) { this.tiles.delete(k); this.lastError = e; return; }
+    let j; try { j = await this._tile(k); } catch (e) { setTimeout(() => this.tiles.delete(k), 3000); this.lastError = e; return; }   // try again in 3 s; offline, every frame would ask for it
     const [ti, tj] = k.split('_').map(Number), S = this.manifest.tileSize;
     for (const r of j.edges) {
       const id = r[0]; t.ids.push(id); let e = this.edges.get(id);

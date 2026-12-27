@@ -51,7 +51,7 @@ export class MumbaiScenery {
   // ---------------------------------------------------------------- 4 km tiles: ground, railways, walls, pylons
   async _tile(k, i, j) {
     const t = { i, j, ready: false, obj: [] }; this.tiles.set(k, t); let o = {};
-    try { t.land = new Uint8Array(await this.city._get('land', k, 'bin')); if (this.haveO.has(k)) o = await this.city._get('objects', k, 'json'); } catch (e) { this.tiles.delete(k); this.lastError = e; return; }
+    try { t.land = new Uint8Array(await this.city._get('land', k, 'bin')); if (this.haveO.has(k)) o = await this.city._get('objects', k, 'json'); } catch (e) { setTimeout(() => this.tiles.delete(k), 3000); this.lastError = e; return; }
     const T = this.m.tileSize, X = i * T, Z = j * T, px = new Uint8Array(400 * 400 * 4);
     for (let q = 0; q < 160000; q++) { const c = t.land[q]; px.set(this.rgb[c], q * 4); px[q * 4 + 3] = c === L.built || c === L.yard ? 255 : c === L.pitch || c === L.bare ? 90 : 0; }
     t.tex = new THREE.DataTexture(px, 400, 400); t.tex.colorSpace = THREE.SRGBColorSpace; t.tex.magFilter = t.tex.minFilter = THREE.LinearFilter; t.tex.needsUpdate = true;

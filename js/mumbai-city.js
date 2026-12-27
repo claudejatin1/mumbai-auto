@@ -60,7 +60,7 @@ export class MumbaiCity {
     return out;
   }
   async _loadBuildings(k) {
-    const t = { ready: false, cells: [] }, by = new Map(); this.tiles.set(k, t); let all; try { all = await this.readBuildings(k); } catch (e) { this.tiles.delete(k); this.lastError = e; return; }
+    const t = { ready: false, cells: [] }, by = new Map(); this.tiles.set(k, t); let all; try { all = await this.readBuildings(k); } catch (e) { setTimeout(() => this.tiles.delete(k), 3000); this.lastError = e; return; }
     for (const b of all) { const key = Math.floor(b.p[0] / CELL) + '_' + Math.floor(b.p[1] / CELL); let l = by.get(key); if (!l) by.set(key, l = []); l.push(b); }
     for (const [key, list] of by) {                                         // tiles can share a border cell, so the key also names the tile
       const c = { key, id: key + '@' + k, list, mesh: null }; t.cells.push(c); this.cells.set(c.id, c);
@@ -68,7 +68,7 @@ export class MumbaiCity {
     t.ready = true;
   }
   async _loadWater(k) {
-    const w = { ready: false, obj: [] }; this.water.set(k, w); let j; try { j = await this._get('water', k, 'json'); } catch (e) { this.water.delete(k); this.lastError = e; return; }
+    const w = { ready: false, obj: [] }; this.water.set(k, w); let j; try { j = await this._get('water', k, 'json'); } catch (e) { setTimeout(() => this.water.delete(k), 3000); this.lastError = e; return; }
     const S = this.m.tileSize, [ti, tj] = k.split('_').map(Number);
     j.forEach((polys, kind) => {
       if (!polys.length) return; const pos = [], idx = [];

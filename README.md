@@ -95,6 +95,8 @@ A request comes in, the player accepts it, stops at the yellow ring, waits for t
 
 `mumbai-mobile.js` makes the page work on phones: `MobilePlay` runs the touch buttons, the small screen layout and the full screen button, and `SmoothFrames` lowers sharpness, traffic and viewing distance when a phone stays below about 28 frames a second. On touch screens every button in `#acts` other than Autopilot and View goes behind the three dots, so new buttons can simply be added there. iPhones have no full screen for web pages, so there the button explains how to add the game to the home screen (`app.webmanifest`, `icons/`).
 
+`sw.js` makes the installed game start without a connection. It saves the code and the base data at once, and map tiles as the player reaches them, because the whole map is 80 MB. Streets that were never visited stay empty offline. It fetches new files whenever there is a connection, so it needs no change when the game is updated.
+
 | Call | What it gives |
 |---|---|
 | `nearest(x, z, y, {range, filter})` | closest road, its height and heading. Pass `y` to tell a flyover from the road below |
